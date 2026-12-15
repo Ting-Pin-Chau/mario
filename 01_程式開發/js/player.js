@@ -159,19 +159,40 @@ class Player {
     // 無敵時閃爍
     if (this.invincible > 0 && Math.floor(this.invincible * 10) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
-    // 身體（紅色）
-    ctx.fillStyle = '#e52521';
-    ctx.fillRect(x + 2, y + 10, this.w - 4, this.h - 10);
-    // 帽子
-    ctx.fillStyle = '#e52521';
-    ctx.fillRect(x, y, this.w, 10);
-    // 臉
-    ctx.fillStyle = '#ffccaa';
-    ctx.fillRect(x + 4, y + 10, this.w - 8, 12);
-    // 眼睛
-    ctx.fillStyle = '#000';
-    const eyeX = this.facing === 1 ? x + this.w - 10 : x + 6;
-    ctx.fillRect(eyeX, y + 12, 4, 6);
+
+    // 選擇精靈圖
+    let imgName = 'marioStand';
+    if (!this.onGround) {
+      imgName = 'marioJump';
+    } else if (Math.abs(this.vx) > 20) {
+      // 跑步動畫：3 幀循環
+      const frame = Math.floor(performance.now() / 100) % 3;
+      imgName = ['marioRun1', 'marioRun2', 'marioRun3'][frame];
+    }
+
+    const img = ASSETS.get(imgName);
+    if (img) {
+      // 繪製精靈圖（縮放至角色大小）
+      ctx.save();
+      if (this.facing === -1) {
+        // 向左：翻轉
+        ctx.translate(x + this.w, y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0, this.w, this.h);
+      } else {
+        ctx.drawImage(img, x, y, this.w, this.h);
+      }
+      ctx.restore();
+    } else {
+      // 備用：佔位圖形
+      ctx.fillStyle = '#e52521';
+      ctx.fillRect(x + 2, y + 10, this.w - 4, this.h - 10);
+      ctx.fillStyle = '#e52521';
+      ctx.fillRect(x, y, this.w, 10);
+      ctx.fillStyle = '#ffccaa';
+      ctx.fillRect(x + 4, y + 10, this.w - 8, 12);
+    }
+
     // 蹬牆狀態提示（半透明藍色光暈）
     if (this.wallSliding) {
       ctx.fillStyle = 'rgba(100, 180, 255, 0.5)';

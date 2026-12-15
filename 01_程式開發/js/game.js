@@ -18,20 +18,23 @@ const GAME = {
     LEVEL.load();
     this.resetLevel();
 
-    let last = performance.now();
-    let acc = 0;
-    const STEP = 1 / 60;
-    const frame = (now) => {
-      acc += Math.min((now - last) / 1000, 0.1);
-      last = now;
-      while (acc >= STEP) {
-        this.update(STEP);
-        acc -= STEP;
-      }
-      this.render();
+    // 等待素材載入完成後才開始遊戲迴圈
+    ASSETS.load(() => {
+      let last = performance.now();
+      let acc = 0;
+      const STEP = 1 / 60;
+      const frame = (now) => {
+        acc += Math.min((now - last) / 1000, 0.1);
+        last = now;
+        while (acc >= STEP) {
+          this.update(STEP);
+          acc -= STEP;
+        }
+        this.render();
+        requestAnimationFrame(frame);
+      };
       requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
+    });
   },
 
   resetLevel() {
@@ -208,21 +211,17 @@ const GAME = {
 
   render() {
     const ctx = this.ctx;
-    // 天空
-    ctx.fillStyle = '#5c94fc';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    // 背景雲朵（簡易裝飾）
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    for (let i = 0; i < 6; i++) {
-      const cx = ((i * 331) % (LEVEL.width * CONFIG.TILE)) - this.camX * 0.4;
-      const x = ((cx % (this.canvas.width + 200)) + this.canvas.width + 200) % (this.canvas.width + 200) - 100;
-      ctx.beginPath();
-      ctx.arc(x, 60 + (i % 3) * 40, 24, 0, Math.PI * 2);
-      ctx.arc(x + 22, 60 + (i % 3) * 40, 20, 0, Math.PI * 2);
-      ctx.arc(x - 22, 64 + (i % 3) * 40, 18, 0, Math.PI * 2);
-      ctx.fill();
+    // 天空背景（使用圖片或備用色）
+    const skyImg = ASSETS.get('sky');
+    if (skyImg) {
+      ctx.drawImage(skyImg, 0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      ctx.fillStyle = '#5c94fc';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
+
+    // 背景裝飾（山、雲、灌木）
+    this.renderBackground(ctx);
 
     this.renderTiles(ctx);
     this.renderCoins(ctx);
@@ -233,32 +232,89 @@ const GAME = {
     this.renderHUD(ctx);
 
     if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', '按 W 或 空白鍵 重新開始');
-    if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score}　按 W 或 空白鍵 再玩一次`);
+    if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score} 按 W 或 空白鍵 再玩一次`);
+  },
+
+  renderBackground(ctx) {
+    const W = CONFIG.TILE;
+    const levelW = LEVEL.width * W;
+
+    // 山（視差滾動，較慢）
+    const mtImg = ASSETS.get('mountain');
+    if (mtImg) {
+      const parallax = this.camX * 0.3;
+      for (let i = 0; i < 4; i++) {
+        const mx = i * 500 - parallax % 2000;
+        if (mx > -200 && mx < this.canvas.width + 100) {
+          ctx.drawImage(mtImg, mx, this.canvas.height - 128 - 64, 128, 64);
+        }
+      }
+    }
+
+    // 雲朵（視差滾動）
+    const cloudImg = ASSETS.get('cloud');
+    if (cloudImg) {
+      const parallax = this.camX * 0.4;
+      for (let i = 0; i < 8; i++) {
+        const cx = i * 280 - parallax % 2240;
+        const x = ((cx % (this.canvas.width + 300)) + this.canvas.width + 300) % (this.canvas.width + 300) - 150;
+        const y = 40 + (i % 3) * 50;
+        ctx.drawImage(cloudImg, 0, 0, 128, 32, x, y, 96, 24);
+      }
+    }
+
+    // 灌木（地面層，跟隨攝影機）
+    const bushImg = ASSETS.get('bush');
+    if (bushImg) {
+      for (let i = 0; i < 10; i++) {
+        const bx = i * 350 - this.camX;
+        if (bx > -100 && bx < this.canvas.width + 50) {
+          const by = (LEVEL.height - 2) * W - 24;
+          ctx.drawImage(bushImg, 0, 0, 128, 16, bx, by, 96, 12);
+        }
+      }
+    }
   },
 
   renderTiles(ctx) {
     const W = CONFIG.TILE;
     const c0 = Math.floor(this.camX / W);
     const c1 = Math.min(LEVEL.width - 1, Math.ceil((this.camX + this.canvas.width) / W));
+    const groundImg = ASSETS.get('ground');
+    const questionImg = ASSETS.get('question');
+    const usedImg = ASSETS.get('used');
+
     for (let row = 0; row < LEVEL.height; row++) {
       for (let col = c0; col <= c1; col++) {
         const t = LEVEL.tileAt(col, row);
         const x = col * W - this.camX, y = row * W;
         if (t.type === 'solid') {
-          ctx.fillStyle = '#c84c0c';
-          ctx.fillRect(x, y, W, W);
-          ctx.fillStyle = '#e07840';
-          ctx.fillRect(x + 2, y + 2, W - 4, 6);
+          if (groundImg) {
+            ctx.drawImage(groundImg, x, y, W, W);
+          } else {
+            ctx.fillStyle = '#c84c0c';
+            ctx.fillRect(x, y, W, W);
+            ctx.fillStyle = '#e07840';
+            ctx.fillRect(x + 2, y + 2, W - 4, 6);
+          }
         } else if (t.type === 'question') {
-          ctx.fillStyle = '#ffb42c';
-          ctx.fillRect(x, y, W, W);
-          ctx.fillStyle = '#7a4a00';
-          ctx.font = 'bold 20px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('?', x + W / 2, y + W - 8);
+          if (questionImg) {
+            ctx.drawImage(questionImg, x, y, W, W);
+          } else {
+            ctx.fillStyle = '#ffb42c';
+            ctx.fillRect(x, y, W, W);
+            ctx.fillStyle = '#7a4a00';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('?', x + W / 2, y + W - 8);
+          }
         } else if (t.type === 'used') {
-          ctx.fillStyle = '#8a6d3b';
-          ctx.fillRect(x, y, W, W);
+          if (usedImg) {
+            ctx.drawImage(usedImg, x, y, W, W);
+          } else {
+            ctx.fillStyle = '#8a6d3b';
+            ctx.fillRect(x, y, W, W);
+          }
         }
       }
     }
@@ -266,16 +322,25 @@ const GAME = {
 
   renderCoins(ctx) {
     const W = CONFIG.TILE;
+    // 金幣動畫：4 幀循環
+    const frame = Math.floor(performance.now() / 150) % 4;
+    const coinFrames = ['coin1', 'coin2', 'coin3', 'coin4'];
+    const coinImg = ASSETS.get(coinFrames[frame]);
+
     for (const c of LEVEL.coins) {
       if (c.taken) continue;
       if (c.x + c.w < this.camX || c.x > this.camX + this.canvas.width) continue;
-      ctx.fillStyle = '#ffd700';
-      ctx.beginPath();
-      ctx.ellipse(c.x + c.w / 2 - this.camX, c.y + c.h / 2, c.w / 2, c.h / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#b8860b';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (coinImg) {
+        ctx.drawImage(coinImg, c.x - this.camX, c.y, c.w, c.h);
+      } else {
+        ctx.fillStyle = '#ffd700';
+        ctx.beginPath();
+        ctx.ellipse(c.x + c.w / 2 - this.camX, c.y + c.h / 2, c.w / 2, c.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b8860b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
   },
 
@@ -310,11 +375,35 @@ const GAME = {
   },
 
   renderHUD(ctx) {
+    const heartFull = ASSETS.get('heartFull');
+    const heartEmpty = ASSETS.get('heartEmpty');
+    const coinUI = ASSETS.get('coinUI');
+
+    // 生命（愛心圖示）
+    if (heartFull && heartEmpty) {
+      for (let i = 0; i < 3; i++) {
+        const img = i < this.lives ? heartFull : heartEmpty;
+        ctx.drawImage(img, 20 + i * 24, 12, 16, 16);
+      }
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`生命 ×${this.lives}`, 200, 32);
+    }
+
+    // 得分
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 20px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`得分 ${this.score}`, 20, 32);
-    ctx.fillText(`生命 ×${this.lives}`, 200, 32);
+    if (coinUI) {
+      ctx.drawImage(coinUI, 110, 12, 16, 16);
+      ctx.fillText(`${this.score}`, 132, 28);
+    } else {
+      ctx.fillText(`得分 ${this.score}`, 20, 32);
+    }
+
+    // 時間
     ctx.fillText(`時間 ${Math.ceil(this.time)}`, 380, 32);
     ctx.textAlign = 'right';
     ctx.fillText('第 1 關', this.canvas.width - 20, 32);

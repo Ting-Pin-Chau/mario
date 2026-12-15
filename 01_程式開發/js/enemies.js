@@ -91,18 +91,30 @@ class Goomba extends Enemy {
 
   draw(ctx, camX) {
     const x = this.x - camX, y = this.y;
-    ctx.fillStyle = '#8b4513';
+
     if (this.squishTimer > 0) {
-      ctx.fillRect(x, y + this.h - 10, this.w, 10); // 扁掉樣
+      // 扁掉樣：用備用圖形
+      ctx.fillStyle = '#8b4513';
+      ctx.fillRect(x, y + this.h - 10, this.w, 10);
     } else {
-      ctx.fillRect(x, y, this.w, this.h);
-      // 眼睛
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(x + 4, y + 6, 7, 8);
-      ctx.fillRect(x + this.w - 11, y + 6, 7, 8);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(x + 7, y + 9, 3, 4);
-      ctx.fillRect(x + this.w - 9, y + 9, 3, 4);
+      // 行走動畫：2 幀循環
+      const frame = Math.floor(performance.now() / 200) % 2;
+      const imgName = frame === 0 ? 'goomba1' : 'goomba2';
+      const img = ASSETS.get(imgName);
+
+      if (img) {
+        ctx.drawImage(img, x, y, this.w, this.h);
+      } else {
+        // 備用：佔位圖形
+        ctx.fillStyle = '#8b4513';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x + 4, y + 6, 7, 8);
+        ctx.fillRect(x + this.w - 11, y + 6, 7, 8);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(x + 7, y + 9, 3, 4);
+        ctx.fillRect(x + this.w - 9, y + 9, 3, 4);
+      }
     }
   }
 }
@@ -232,33 +244,54 @@ class Koopa extends Enemy {
 
   draw(ctx, camX) {
     const x = this.x - camX, y = this.y;
+
     if (this.state === 'walk') {
-      // 綠色烏龜
-      ctx.fillStyle = '#2e8b57';
-      ctx.fillRect(x, y + 10, this.w, this.h - 10);
-      // 頭
-      ctx.fillStyle = '#90ee90';
-      const headX = this.vx > 0 ? x + this.w - 14 : x;
-      ctx.fillRect(headX, y, 14, 14);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(this.vx > 0 ? headX + 8 : headX + 3, y + 4, 3, 4);
-      // 殼
-      ctx.fillStyle = '#228b22';
-      ctx.fillRect(x + 3, y + 14, this.w - 6, this.h - 18);
+      // 行走動畫：2 幀循環
+      const frame = Math.floor(performance.now() / 200) % 2;
+      const imgName = frame === 0 ? 'koopa1' : 'koopa2';
+      const img = ASSETS.get(imgName);
+
+      if (img) {
+        // 根據移動方向翻轉
+        ctx.save();
+        if (this.vx < 0) {
+          ctx.translate(x + this.w, y);
+          ctx.scale(-1, 1);
+          ctx.drawImage(img, 0, 0, this.w, this.h);
+        } else {
+          ctx.drawImage(img, x, y, this.w, this.h);
+        }
+        ctx.restore();
+      } else {
+        // 備用：佔位圖形
+        ctx.fillStyle = '#2e8b57';
+        ctx.fillRect(x, y + 10, this.w, this.h - 10);
+        ctx.fillStyle = '#90ee90';
+        const headX = this.vx > 0 ? x + this.w - 14 : x;
+        ctx.fillRect(headX, y, 14, 14);
+        ctx.fillStyle = '#228b22';
+        ctx.fillRect(x + 3, y + 14, this.w - 6, this.h - 18);
+      }
     } else {
-      // 龜殼（狀態：靜止或移動）
-      ctx.fillStyle = '#228b22';
-      ctx.fillRect(x, y, this.w, this.h);
-      ctx.fillStyle = '#90ee90';
-      ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
-      // 移動中畫旋轉線表示速度感
+      // 龜殼狀態
       if (this.state === 'shellMove') {
+        // 移動中：畫旋轉線
+        ctx.fillStyle = '#228b22';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.fillStyle = '#90ee90';
+        ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x + 2, y + this.h / 2);
         ctx.lineTo(x + this.w - 2, y + this.h / 2);
         ctx.stroke();
+      } else {
+        // 靜止殼
+        ctx.fillStyle = '#228b22';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.fillStyle = '#90ee90';
+        ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
       }
     }
   }
