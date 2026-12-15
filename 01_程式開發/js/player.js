@@ -1,4 +1,4 @@
-// 玩家角色：WASD 移動、跳躍、蹬牆緩降、蹬牆跳
+// 玩家角色：WASD 移動、跳躍、蹬牆緩降、蹬牆跳、火焰花／冰凍花技能
 class Player {
   constructor(x, y) {
     const P = CONFIG.PLAYER;
@@ -15,7 +15,25 @@ class Player {
     this.wallSliding = false;
     this.wallJumpLock = 0;    // 蹬牆跳後鎖定水平操作的計時
     this.invincible = 0;      // 受傷後無敵計時
+    this.power = 'small';     // 'small' | 'fire' | 'ice'（吃到花朵後獲得技能）
+    this.fireCooldown = 0;    // 發射火球／冰球的冷卻計時
     this.dead = false;
+  }
+
+  // 吃到花朵：取得對應屬性（重複吃到不同花會切換屬性）
+  getFlower(kind) {
+    this.power = kind;
+    this.fireCooldown = 0;
+  }
+
+  // 嘗試發射火球／冰球（回傳 Projectile 或 null）
+  tryFire() {
+    if (this.power === 'small') return null;
+    if (this.fireCooldown > 0) return null;
+    this.fireCooldown = CONFIG.PLAYER.FIRE_COOLDOWN;
+    const x = this.facing > 0 ? this.x + this.w : this.x - 12;
+    const y = this.y + this.h * 0.35;
+    return new Projectile(x, y, this.facing, this.power);
   }
 
   update(dt, input) {
@@ -25,6 +43,7 @@ class Player {
     this.coyote = Math.max(0, this.coyote - dt);
     this.invincible = Math.max(0, this.invincible - dt);
     this.wallJumpLock = Math.max(0, this.wallJumpLock - dt);
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
 
     // --- 水平移動 ---
     const left = input.isDown('left');
@@ -137,13 +156,16 @@ class Player {
         this.vy = 0;
         this.onGround = true;
       } else {
-        // 頭頂到地塊：若為問號塊則頂出金幣
+        // 頭頂到地塊：頂特殊塊（問號塊→金幣、火焰花塊／冰凍花塊→花朵）
         const row = Math.min(...hits.map(h => h.row));
         this.y = (row + 1) * CONFIG.TILE + 0.01;
         this.vy = 0;
         const col = Math.floor((this.x + this.w / 2) / CONFIG.TILE);
-        if (LEVEL.bumpQuestion(col, row)) {
+        const base = LEVEL.bumpBlock(col, row);
+        if (base === 'question') {
           GAME.onQuestionBlock(col, row);
+        } else if (base === 'fireBlock' || base === 'iceBlock') {
+          GAME.onFlowerBlock(col, row, base === 'fireBlock' ? 'fire' : 'ice');
         }
       }
     }
@@ -159,11 +181,14 @@ class Player {
     // 無敵時閃爍
     if (this.invincible > 0 && Math.floor(this.invincible * 10) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
-    // 身體（紅色）
-    ctx.fillStyle = '#e52521';
+    // 身體（依能力變色：小瑪利紅、火焰花橘紅、冰凍花冰藍）
+    let body = '#e52521';
+    if (this.power === 'fire') body = '#ff7a1a';
+    if (this.power === 'ice') body = '#59c2e8';
+    ctx.fillStyle = body;
     ctx.fillRect(x + 2, y + 10, this.w - 4, this.h - 10);
     // 帽子
-    ctx.fillStyle = '#e52521';
+    ctx.fillStyle = body;
     ctx.fillRect(x, y, this.w, 10);
     // 臉
     ctx.fillStyle = '#ffccaa';

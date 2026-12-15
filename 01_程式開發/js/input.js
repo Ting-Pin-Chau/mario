@@ -1,12 +1,13 @@
-// 鍵盤輸入：WASD + 方向鍵 + 空白鍵
+// 鍵盤輸入：WASD + 方向鍵 + 空白鍵（技能）
 const Input = {
   down: {},      // 按住的鍵
-  buffer: {},    // 跳躍緩衝（計時器）
+  buffer: {},    // 按鍵緩衝（計時器）
 
   ACTIONS: {
     'a': 'left', 'arrowleft': 'left',
     'd': 'right', 'arrowright': 'right',
-    'w': 'jump', 'arrowup': 'jump', ' ': 'jump',
+    'w': 'jump', 'arrowup': 'jump',
+    ' ': 'fire',  // 空白鍵＝技能（火球／冰球）
     's': 'down', 'arrowdown': 'down'
   },
 
@@ -16,7 +17,7 @@ const Input = {
       if (!action) return;
       e.preventDefault();
       if (!this.down[action]) {
-        // 剛按下：記錄緩衝時間（給跳躍判定用）
+        // 剛按下：記錄緩衝時間（給跳躍／技能判定用）
         this.buffer[action] = CONFIG.PLAYER.JUMP_BUFFER;
       }
       this.down[action] = true;
@@ -38,6 +39,15 @@ const Input = {
   consumeJump() {
     if (this.buffer.jump > 0) {
       this.buffer.jump = 0;
+      return true;
+    }
+    return false;
+  },
+
+  // 消耗技能緩衝（回傳 true 代表「玩家剛按過空白鍵」）
+  consumeFire() {
+    if (this.buffer.fire > 0) {
+      this.buffer.fire = 0;
       return true;
     }
     return false;

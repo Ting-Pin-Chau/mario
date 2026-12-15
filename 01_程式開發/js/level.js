@@ -1,6 +1,6 @@
 // 關卡資料：字元地圖 + 地塊查詢
 // 圖例：# 地塊  ? 問號塊  X 已用過的問號塊  o 金幣  P 玩家出生點
-//       G 蘑菇怪  T 烏龜  F 旗桿  空白 空氣
+//       G 蘑菇怪  T 烏龜  F 旗桿  f 火焰花塊  i 冰凍花塊  空白 空氣
 const LEVEL_MAP = [
   '                                                                                                    ',
   '                                                                                                    ',
@@ -12,7 +12,7 @@ const LEVEL_MAP = [
   '                                    ##   ##ooo G                                                    ',
   '                                    ##   ########                                                   ',
   '                        oooo        ##   ########                oo                     #           ',
-  '              ? ?                   ##   ########   ?           ####            ?      ##           ',
+  '              f i                   ##   ########   ?           ####            ?      ##           ',
   '                                         ########                                     ###           ',
   '       ooo                               ########                           ooo      ####           ',
   '   P        G            T       G       ########           T           G G         #####    F      ',
@@ -45,8 +45,10 @@ const LEVEL = {
         const x = col * W, y = row * W;
         switch (ch) {
           case '#': cells.push({ type: 'solid' }); break;
-          case '?': cells.push({ type: 'question' }); break;
+          case '?': cells.push({ type: 'question', baseTile: 'question' }); break;
           case 'X': cells.push({ type: 'used' }); break;
+          case 'f': cells.push({ type: 'fireBlock', baseTile: 'fireBlock' }); break;
+          case 'i': cells.push({ type: 'iceBlock', baseTile: 'iceBlock' }); break;
           case 'o':
             cells.push({ type: 'empty' });
             this.coins.push({ x: x + 8, y: y + 8, w: 16, h: 16, taken: false });
@@ -83,17 +85,19 @@ const LEVEL = {
 
   isSolid(col, row) {
     const t = this.tileAt(col, row);
-    return t.type === 'solid' || t.type === 'question' || t.type === 'used';
+    return t.type === 'solid' || t.type === 'question' || t.type === 'used' ||
+           t.type === 'fireBlock' || t.type === 'iceBlock';
   },
 
-  // 頂問號塊：回傳是否真的頂到一個問號塊
-  bumpQuestion(col, row) {
+  // 頂特殊塊（問號塊／火焰花塊／冰凍花塊）：
+  // 回傳該塊的原始類型（baseTile），沒頂到則回傳 null
+  bumpBlock(col, row) {
     const t = this.tileAt(col, row);
-    if (t.type === 'question') {
+    if (t.type === 'question' || t.type === 'fireBlock' || t.type === 'iceBlock') {
       t.type = 'used';
-      return true;
+      return t.baseTile;
     }
-    return false;
+    return null;
   },
 
   // 檢查一個 AABB 是否碰到地塊（回傳碰到的格子清單）

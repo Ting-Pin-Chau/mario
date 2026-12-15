@@ -5,6 +5,8 @@ const GAME = {
   state: 'playing', // playing | gameover | clear
   player: null,
   enemies: [],
+  projectiles: [], // 火球／冰球
+  flowers: [],     // 頂出來的火焰花／冰凍花
   score: 0,
   lives: CONFIG.START_LIVES,
   time: CONFIG.LEVEL_TIME,
@@ -42,6 +44,8 @@ const GAME = {
     );
     // 重設金幣
     for (const c of LEVEL.coins) c.taken = false;
+    this.projectiles = [];
+    this.flowers = [];
     this.time = CONFIG.LEVEL_TIME;
     this.floatTexts = [];
   },
@@ -49,10 +53,10 @@ const GAME = {
   restart() {
     this.score = 0;
     this.lives = CONFIG.START_LIVES;
-    // 重設問號塊
+    // 重設特殊塊（問號塊→question、火焰花塊→fireBlock、冰凍花塊→iceBlock）
     for (const row of LEVEL.grid) {
       for (const cell of row) {
-        if (cell.type === 'used') cell.type = 'question';
+        if (cell.type === 'used') cell.type = cell.baseTile || 'question';
       }
     }
     this.resetLevel();
@@ -63,7 +67,7 @@ const GAME = {
     Input.update(dt);
 
     if (this.state === 'gameover' || this.state === 'clear') {
-      if (Input.consumeJump()) this.restart();
+      if (Input.consumeJump() || Input.consumeFire()) this.restart();
       return;
     }
 
@@ -84,6 +88,20 @@ const GAME = {
       return;
     }
 
+    // 空白鍵＝技能：發射火球／冰球（同畫面上限 MAX_ACTIVE 顆）
+    if (Input.consumeFire()) {
+      if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
+        const p = this.player.tryFire();
+        if (p) this.projectiles.push(p);
+      }
+    }
+
+    // 投射物更新＋命中敵人判定
+    this.updateProjectiles(dt);
+
+    // 花朵更新＋玩家吃花朵判定
+    this.updateFlowers(dt);
+
     // 敵人更新
     for (const e of this.enemies) {
       if (e.alive) e.update(dt);
@@ -102,6 +120,42 @@ const GAME = {
     this.flagCollision();
     this.updateCamera();
     this.updateFloatTexts(dt);
+  },
+
+  // 火球／冰球：移動、彈跳、命中敵人
+  updateProjectiles(dt) {
+    for (const p of this.projectiles) {
+      p.update(dt);
+      if (p.dead) continue;
+      for (const e of this.enemies) {
+        if (!e.alive || e.squishTimer > 0) continue;
+        if (this.overlaps(p, e)) {
+          // 命中：壓扁敵人並計分
+          e.squishTimer = 0.5;
+          e.h = 14;
+          p.dead = true;
+          this.score += CONFIG.ENEMY.PROJECTILE_KILL_SCORE;
+          this.addFloatText('+' + CONFIG.ENEMY.PROJECTILE_KILL_SCORE, e.x, e.y);
+          break;
+        }
+      }
+    }
+    this.projectiles = this.projectiles.filter(p => !p.dead);
+  },
+
+  // 花朵：冒出動畫、玩家碰到就吃下
+  updateFlowers(dt) {
+    for (const f of this.flowers) {
+      f.update(dt);
+      if (f.taken) continue;
+      if (this.overlaps(this.player, f)) {
+        f.taken = true;
+        this.player.getFlower(f.kind);
+        this.score += CONFIG.FLOWER.SCORE;
+        this.addFloatText('+' + CONFIG.FLOWER.SCORE, f.x, f.y);
+      }
+    }
+    this.flowers = this.flowers.filter(f => !f.taken);
   },
 
   // 玩家與敵人碰撞：踩上去 or 側面受傷
@@ -160,6 +214,13 @@ const GAME = {
   onQuestionBlock(col, row) {
     this.score += CONFIG.QUESTION_SCORE;
     this.addFloatText('+' + CONFIG.QUESTION_SCORE, col * CONFIG.TILE, row * CONFIG.TILE - 20);
+  },
+
+  // 頂火焰花塊／冰凍花塊：從塊頂冒出對應屬性的花朵
+  onFlowerBlock(col, row, kind) {
+    const W = CONFIG.TILE;
+    this.flowers.push(new Flower(col * W, row * W - CONFIG.FLOWER.SIZE, kind));
+    this.addFloatText(kind === 'fire' ? '火焰花!' : '冰凍花!', col * W, row * W - 40);
   },
 
   flagCollision() {
@@ -227,6 +288,8 @@ const GAME = {
     this.renderTiles(ctx);
     this.renderCoins(ctx);
     this.renderFlag(ctx);
+    for (const f of this.flowers) f.draw(ctx, this.camX);
+    for (const p of this.projectiles) p.draw(ctx, this.camX);
     for (const e of this.enemies) e.draw(ctx, this.camX);
     this.player.draw(ctx, this.camX);
     this.renderFloatTexts(ctx);
@@ -253,6 +316,20 @@ const GAME = {
           ctx.fillStyle = '#ffb42c';
           ctx.fillRect(x, y, W, W);
           ctx.fillStyle = '#7a4a00';
+          ctx.font = 'bold 20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('?', x + W / 2, y + W - 8);
+        } else if (t.type === 'fireBlock') {
+          ctx.fillStyle = '#d43f16';
+          ctx.fillRect(x, y, W, W);
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('?', x + W / 2, y + W - 8);
+        } else if (t.type === 'iceBlock') {
+          ctx.fillStyle = '#4aa8d8';
+          ctx.fillRect(x, y, W, W);
+          ctx.fillStyle = '#fff';
           ctx.font = 'bold 20px sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText('?', x + W / 2, y + W - 8);
@@ -316,6 +393,10 @@ const GAME = {
     ctx.fillText(`得分 ${this.score}`, 20, 32);
     ctx.fillText(`生命 ×${this.lives}`, 200, 32);
     ctx.fillText(`時間 ${Math.ceil(this.time)}`, 380, 32);
+    // 技能狀態
+    const powerText = this.player.power === 'fire' ? '火焰花' :
+                      this.player.power === 'ice' ? '冰凍花' : '無';
+    ctx.fillText(`技能 ${powerText}`, 540, 32);
     ctx.textAlign = 'right';
     ctx.fillText('第 1 關', this.canvas.width - 20, 32);
     ctx.textAlign = 'left';

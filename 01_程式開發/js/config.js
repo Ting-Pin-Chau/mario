@@ -19,14 +19,30 @@ const CONFIG = {
     WALL_JUMP_LOCK: 0.18,// 蹬牆跳後短時間鎖定水平操作（讓跳躍感明顯）
     COYOTE_TIME: 0.1,    // 離地後仍可跳的寬容時間
     JUMP_BUFFER: 0.12,   // 落地前按跳的緩衝時間
-    INVINCIBLE_TIME: 1.5 // 受傷後的無敵時間
+    INVINCIBLE_TIME: 1.5, // 受傷後的無敵時間
+    FIRE_COOLDOWN: 0.35   // 發射火球／冰球的間隔（秒）
   },
 
   ENEMY: {
     WALK_SPEED: 60,      // 烏龜/蘑菇怪行走速度
     SHELL_SPEED: 380,    // 龜殼踢出後的速度
     STOMP_SCORE: 100,    // 踩敵人得分
-    SHELL_KILL_SCORE: 200 // 龜殼消滅其他敵人得分
+    SHELL_KILL_SCORE: 200, // 龜殼消滅其他敵人得分
+    PROJECTILE_KILL_SCORE: 200 // 火球/冰球消滅敵人得分
+  },
+
+  FLOWER: {
+    SIZE: 24,            // 花朵尺寸
+    SCORE: 500           // 吃到花朵得分
+  },
+
+  PROJECTILE: {
+    SPEED: 380,          // 火球/冰球水平速度
+    BOUNCE_VY: 320,      // 彈跳時的向上速度
+    FIRE_BOUNCES: 5,     // 火球可彈跳次數
+    ICE_BOUNCES: 1,      // 冰球可彈跳次數
+    LIFETIME: 4,         // 最長存活時間（秒）
+    MAX_ACTIVE: 2        // 同畫面上限的投射物數量
   },
 
   COIN_SCORE: 100,       // 吃金幣得分
