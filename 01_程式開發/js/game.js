@@ -2,7 +2,7 @@
 const GAME = {
   canvas: null,
   ctx: null,
-  state: 'menu', // menu | playing | gameover | clear | transitioning
+  state: 'menu', // menu | shop | playing | gameover | clear | transitioning
   player: null,
   enemies: [],
   projectiles: [],
@@ -24,6 +24,10 @@ const GAME = {
   prevMenuR: false,
   menuMsg: '',                // 主選單提示訊息
   menuMsgTimer: 0,
+  shopCursor: 0,              // 商店頁面游標位置（0~5）
+  prevShopL: false,           // 商店左右鍵邊界偵測
+  prevShopR: false,
+  shopConfirm: null,          // 購買確認視窗（防呆：已裝備火／冰時買新道具須再確認）
 
   init() {
     this.canvas = document.getElementById('game');
@@ -82,8 +86,8 @@ const GAME = {
   resetLevel() {
     const spawn = LEVEL.spawns.player;
     this.player = new Player(spawn.x, spawn.y);
-    // 套用在商店裝備的能力（火焰花／冰凍花）
-    if (SAVE.data.equipped !== 'small') this.player.getFlower(SAVE.data.equipped);
+    // 套用在商店裝備的能力（長大菇／火焰花／冰凍花）
+    this.applyEquipped(this.player);
     this.enemies = LEVEL.spawns.enemies.map(e =>
       e.type === 'goomba' ? new Goomba(e.x, e.y) : new Koopa(e.x, e.y)
     );
@@ -116,6 +120,11 @@ const GAME = {
 
     if (this.state === 'menu') {
       this.updateMenu(dt);
+      return;
+    }
+
+    if (this.state === 'shop') {
+      this.updateShop(dt);
       return;
     }
 
@@ -403,7 +412,7 @@ const GAME = {
     this.menuMsgTimer = 0;
   },
 
-  // --- 主選單：關卡選擇（1~5）＋商店 ---
+  // --- 主選單：關卡選擇（1~5）＋商店（獨立頁面） ---
   getMenuItems() {
     const items = [];
     for (let i = 0; i < 5; i++) {
@@ -414,8 +423,7 @@ const GAME = {
         locked: !LEVELS[i] || (i + 1) > SAVE.data.unlocked
       });
     }
-    items.push({ type: 'shop', kind: 'fire', price: CONFIG.SHOP.FIRE_PRICE });
-    items.push({ type: 'shop', kind: 'ice', price: CONFIG.SHOP.ICE_PRICE });
+    items.push({ type: 'shop' }); // 商店：進入獨立商店頁面
     return items;
   },
 
@@ -446,7 +454,7 @@ const GAME = {
           this.startLevel(item.index);
         }
       } else {
-        this.buyShopItem(item);
+        this.enterShop();
       }
     }
   },
@@ -456,20 +464,126 @@ const GAME = {
     this.menuMsgTimer = 2;
   },
 
-  // 商店：未購買→花金幣購買並裝備；已購買→切換裝備
+  // --- 商店（獨立頁面）：6 個道具格 ---
+  // 進入商店頁面
+  enterShop() {
+    this.state = 'shop';
+    this.shopCursor = 0;
+    this.prevShopL = false;
+    this.prevShopR = false;
+    this.shopConfirm = null;
+    this.menuMsg = '';
+    this.menuMsgTimer = 0;
+  },
+
+  // 商店 6 個格子：長大菇、火、冰＋3 個待定（？？？鎖定，預示 20 金幣）
+  getShopItems() {
+    return [
+      { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身', price: CONFIG.SHOP.MUSHROOM_PRICE },
+      { kind: 'fire', name: '火焰花', desc: '可發射火球', price: CONFIG.SHOP.FIRE_PRICE },
+      { kind: 'ice', name: '冰凍花', desc: '可發射冰球', price: CONFIG.SHOP.ICE_PRICE },
+      { kind: 'tbd1', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE },
+      { kind: 'tbd2', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE },
+      { kind: 'tbd3', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE }
+    ];
+  },
+
+  // 商店頁面操作：左右選格、確認購買／裝備、ESC 回主選單
+  updateShop(dt) {
+    if (this.menuMsgTimer > 0) this.menuMsgTimer -= dt;
+    const items = this.getShopItems();
+    if (this.shopCursor >= items.length) this.shopCursor = 0;
+
+    // 購買確認視窗開著：←→ 選「確定購買／取消」、W／空白鍵 選定、ESC 取消
+    if (this.shopConfirm) {
+      const left = Input.isDown('left');
+      const right = Input.isDown('right');
+      if (left && !this.prevShopL) this.shopConfirm.choice = 0;
+      if (right && !this.prevShopR) this.shopConfirm.choice = 1;
+      this.prevShopL = left;
+      this.prevShopR = right;
+
+      if (Input.consume('menu')) {
+        this.shopConfirm = null;
+        this.setMenuMsg('已取消購買');
+        return;
+      }
+      if (Input.consumeJump() || Input.consumeFire()) {
+        const item = this.shopConfirm.item;
+        const ok = this.shopConfirm.choice === 0;
+        this.shopConfirm = null;
+        if (ok) this.doBuy(item);
+        else this.setMenuMsg('已取消購買');
+      }
+      return;
+    }
+
+    // 左右移動（邊界偵測，按住不連掃）
+    const left = Input.isDown('left');
+    const right = Input.isDown('right');
+    if (left && !this.prevShopL) {
+      this.shopCursor = (this.shopCursor - 1 + items.length) % items.length;
+    }
+    if (right && !this.prevShopR) {
+      this.shopCursor = (this.shopCursor + 1) % items.length;
+    }
+    this.prevShopL = left;
+    this.prevShopR = right;
+
+    // ESC → 回主選單
+    if (Input.consume('menu')) {
+      this.enterMenu();
+      return;
+    }
+
+    // 確認（W／↑ 或 空白鍵）
+    if (Input.consumeJump() || Input.consumeFire()) {
+      this.buyShopItem(items[this.shopCursor]);
+    }
+  },
+
+  // 商店：未購買→花金幣購買並裝備（已裝備火／冰時先跳確認視窗）；
+  // 已購買→切換裝備；？？？格→敬請期待
   buyShopItem(item) {
-    const name = item.kind === 'fire' ? '火焰花' : '冰凍花';
+    if (item.locked) {
+      this.setMenuMsg('敬請期待！');
+      return;
+    }
     if (SAVE.data.owned[item.kind]) {
       SAVE.toggleEquip(item.kind);
-      this.setMenuMsg(SAVE.data.equipped === item.kind ? `已裝備${name}！` : `已卸下${name}`);
+      this.setMenuMsg(SAVE.data.equipped === item.kind ? `已裝備${item.name}！` : `已卸下${item.name}`);
       SOUND.play('powerup');
-    } else if (SAVE.buy(item.kind, item.price)) {
+      return;
+    }
+    // 防呆：目前裝備著火焰花／冰凍花時，購買任何新道具都先再次確認
+    // （避免按錯把已裝備的技能替換掉；金幣不足則直接提示，不繞路）
+    const eq = SAVE.data.equipped;
+    if ((eq === 'fire' || eq === 'ice') && SAVE.data.coins >= item.price) {
+      this.shopConfirm = { item: item, choice: 1 }; // 預設停在「取消」，防誤買
+      return;
+    }
+    this.doBuy(item);
+  },
+
+  // 實際完成購買並裝備
+  doBuy(item) {
+    if (SAVE.buy(item.kind, item.price)) {
       SAVE.data.equipped = item.kind; // 買完直接裝備
       SAVE.save();
-      this.setMenuMsg(`購買${name}成功並裝備！`);
+      this.setMenuMsg(`購買${item.name}成功並裝備！`);
       SOUND.play('powerup');
     } else {
       this.setMenuMsg('金幣不足，先去吃金幣吧！');
+    }
+  },
+
+  // 套用在商店裝備的能力：長大菇＝大人身；火焰花／冰凍花＝變身＋技能
+  applyEquipped(p) {
+    const eq = SAVE.data.equipped;
+    if (eq === 'mushroom') {
+      p.grow();
+    } else if (eq === 'fire' || eq === 'ice') {
+      p.getFlower(eq);
     }
   },
 
@@ -503,7 +617,7 @@ const GAME = {
     p.y = spawn.y;
     p.vx = 0;
     p.vy = 0;
-    if (SAVE.data.equipped !== 'small') p.getFlower(SAVE.data.equipped);
+    this.applyEquipped(p);
     // 復活無敵：閃爍 3 次、1 秒內不會再受傷
     p.invincible = CONFIG.PLAYER.INVINCIBLE_TIME;
   },
@@ -559,9 +673,15 @@ const GAME = {
   render() {
     const ctx = this.ctx;
 
-    // 主選單：關卡選擇＋商店
+    // 主選單：關卡選擇＋商店入口
     if (this.state === 'menu') {
       this.renderMenu(ctx);
+      return;
+    }
+
+    // 商店：獨立頁面
+    if (this.state === 'shop') {
+      this.renderShop(ctx);
       return;
     }
 
@@ -596,7 +716,7 @@ const GAME = {
     if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score} 按 W 或 空白鍵 再玩一次｜ESC 回主選單`);
   },
 
-  // 主選單畫面：標題＋金幣＋關卡 1~5＋商店（火焰花／冰凍花）
+  // 主選單畫面：標題＋金幣＋關卡 1~5＋商店入口
   renderMenu(ctx) {
     const w = this.canvas.width, h = this.canvas.height;
 
@@ -634,12 +754,9 @@ const GAME = {
         label = item.label + (item.locked ? '（鎖定）' : '');
         ctx.fillStyle = item.locked ? '#b8b8b8' : '#fff';
       } else {
-        const name = item.kind === 'fire' ? '火焰花' : '冰凍花';
-        if (SAVE.data.owned[item.kind]) {
-          label = `商店：${name}（已擁有）${SAVE.data.equipped === item.kind ? '【裝備中】' : '【按下裝備】'}`;
-        } else {
-          label = `商店：${name} ${item.price} 金幣`;
-        }
+        // 商店欄：顯示目前裝備的能力
+        const eqName = { mushroom: '長大菇', fire: '火焰花', ice: '冰凍花' }[SAVE.data.equipped];
+        label = eqName ? `商店（裝備中：${eqName}）` : '商店';
         ctx.fillStyle = '#ffe14d';
       }
       ctx.font = selected ? 'bold 21px sans-serif' : '19px sans-serif';
@@ -658,6 +775,171 @@ const GAME = {
     ctx.font = '16px sans-serif';
     ctx.fillText('← → 選擇  W／空白鍵 確認', w / 2, h - 20);
     ctx.textAlign = 'left';
+  },
+
+  // 商店畫面：標題＋金幣＋6 個道具格（長大菇、火、冰＋3 個？？？）
+  renderShop(ctx) {
+    const w = this.canvas.width, h = this.canvas.height;
+
+    // 背景與地面（與主選單同風格）
+    ctx.fillStyle = '#5c94fc';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#c84c0c';
+    ctx.fillRect(0, h - 56, w, 56);
+    ctx.fillStyle = '#e07840';
+    for (let x = 0; x < w; x += 32) ctx.fillRect(x + 2, h - 54, 28, 6);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText('商店', w / 2, 60);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`金幣：${SAVE.data.coins}`, w / 2, 94);
+
+    // 6 個道具格
+    const items = this.getShopItems();
+    const slotW = 128, slotH = 170, gap = 16;
+    const totalW = items.length * slotW + (items.length - 1) * gap;
+    const startX = (w - totalW) / 2;
+    const slotY = 130;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const x = startX + i * (slotW + gap);
+      const selected = i === this.shopCursor;
+      const cx = x + slotW / 2;
+
+      // 格子面板（選取時高亮＋黃框）
+      ctx.fillStyle = selected ? 'rgba(255, 255, 255, 0.30)' : 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(x, slotY, slotW, slotH);
+      ctx.lineWidth = selected ? 4 : 2;
+      ctx.strokeStyle = selected ? '#ffe14d' : 'rgba(255, 255, 255, 0.5)';
+      ctx.strokeRect(x, slotY, slotW, slotH);
+
+      // 圖示（鎖定格顯示灰色？字樣）
+      const iconY = slotY + 44;
+      if (item.locked) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.font = 'bold 44px sans-serif';
+        ctx.fillText('？', cx, iconY + 14);
+      } else {
+        this.drawShopIcon(ctx, item.kind, cx, iconY);
+      }
+
+      // 名稱
+      ctx.fillStyle = item.locked ? 'rgba(255, 255, 255, 0.5)' : '#fff';
+      ctx.font = selected ? 'bold 19px sans-serif' : '18px sans-serif';
+      ctx.fillText(item.locked ? '？？？' : item.name, cx, slotY + 96);
+
+      // 簡介
+      if (item.desc) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.font = '12px sans-serif';
+        ctx.fillText(item.desc, cx, slotY + 116);
+      }
+
+      // 狀態：價格／已擁有／裝備中（？？？格也顯示預示價格）
+      let status, statusColor;
+      if (SAVE.data.owned[item.kind]) {
+        if (SAVE.data.equipped === item.kind) { status = '【裝備中】'; statusColor = '#7cfc00'; }
+        else { status = '已擁有｜按此裝備'; statusColor = '#ffe14d'; }
+      } else {
+        status = `${item.price} 金幣`;
+        statusColor = item.locked ? 'rgba(255, 255, 255, 0.6)' : '#ffe14d';
+      }
+      ctx.fillStyle = statusColor;
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(status, cx, slotY + 148);
+    }
+
+    // 提示訊息（購買／裝備等）
+    if (this.menuMsgTimer > 0) {
+      ctx.fillStyle = '#ffe14d';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(this.menuMsg, w / 2, slotY + slotH + 46);
+    }
+
+    // 操作說明
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('← → 選擇  W／空白鍵 購買／裝備  ESC 回主選單', w / 2, h - 20);
+
+    // 購買確認視窗（防呆：已裝備火／冰時買新道具要先確認）——最後畫，壓暗整個畫面
+    if (this.shopConfirm) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillRect(0, 0, w, h);
+      const bw = 640, bh = 184;
+      const bx = (w - bw) / 2, by = (h - bh) / 2;
+      ctx.fillStyle = 'rgba(16, 16, 40, 0.95)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = '#ffe14d';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(bx, by, bw, bh);
+
+      const eqName = { fire: '火焰花', ice: '冰凍花' }[SAVE.data.equipped];
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`你已裝備${eqName}，購買「${this.shopConfirm.item.name}」會替換它！`, w / 2, by + 50);
+      ctx.fillText('確定要購買嗎？', w / 2, by + 80);
+
+      // 兩個選項：確定購買／取消
+      const opts = ['確定購買', '取消'];
+      for (let i = 0; i < 2; i++) {
+        const ox = w / 2 + (i === 0 ? -120 : 120);
+        const sel = this.shopConfirm.choice === i;
+        ctx.fillStyle = sel ? '#ffe14d' : 'rgba(255, 255, 255, 0.55)';
+        ctx.font = sel ? 'bold 24px sans-serif' : '22px sans-serif';
+        ctx.fillText((sel ? '▶ ' : '') + opts[i], ox, by + 128);
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.font = '14px sans-serif';
+      ctx.fillText('← → 選擇  W／空白鍵 確認  ESC 取消', w / 2, by + 160);
+    }
+
+    ctx.textAlign = 'left';
+  },
+
+  // 商店道具圖示（像素風簡筆：長大菇＝紅帽白點；花朵＝花瓣＋莖）
+  drawShopIcon(ctx, kind, cx, cy) {
+    if (kind === 'mushroom') {
+      // 菇柄
+      ctx.fillStyle = '#f8e0c8';
+      ctx.fillRect(cx - 9, cy - 2, 18, 18);
+      // 菇傘（上半圓）
+      ctx.fillStyle = '#e03030';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 2, 20, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      // 白點
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(cx - 9, cy - 8, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + 8, cy - 10, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy - 16, 3.5, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'fire' || kind === 'ice') {
+      const petal = kind === 'fire' ? '#ff5a3c' : '#5ad0ff';
+      const core = kind === 'fire' ? '#ffd23c' : '#e8f8ff';
+      // 莖
+      ctx.strokeStyle = '#2e8b57';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 20);
+      ctx.lineTo(cx, cy + 2);
+      ctx.stroke();
+      // 花瓣（4 瓣環繞）
+      ctx.fillStyle = petal;
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * 11, cy - 4 + Math.sin(a) * 11, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 花心
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
   },
 
   renderBackground(ctx) {
