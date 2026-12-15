@@ -49,7 +49,7 @@ const LEVEL = {
           case 'X': cells.push({ type: 'used' }); break;
           case 'o':
             cells.push({ type: 'empty' });
-            this.coins.push({ x: x + 8, y: y + 8, w: 16, h: 16, taken: false });
+            this.coins.push({ x: x + 4, y: y + 4, w: 24, h: 24, taken: false });
             break;
           case 'P':
             cells.push({ type: 'empty' });

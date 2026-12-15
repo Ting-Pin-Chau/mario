@@ -16,6 +16,7 @@ const GAME = {
   init() {
     this.canvas = document.getElementById('game');
     this.ctx = this.canvas.getContext('2d');
+    this.ctx.imageSmoothingEnabled = false; // 像素風格：關閉平滑縮放，畫面更清晰
     Input.init();
     LEVEL.load();
     this.resetLevel();
@@ -206,8 +207,8 @@ const GAME = {
     // 冒出金幣（向上飛）
     this.popItems.push({
       type: 'coin',
-      x: col * W + W / 2 - 8,
-      y: row * W - 8,
+      x: col * W + W / 2 - 12,
+      y: row * W - 12,
       vy: -300, // 向上初速
       timer: 0
     });
@@ -341,7 +342,7 @@ const GAME = {
         const cx = i * 280 - parallax % 2240;
         const x = ((cx % (this.canvas.width + 300)) + this.canvas.width + 300) % (this.canvas.width + 300) - 150;
         const y = 40 + (i % 3) * 50;
-        ctx.drawImage(cloudImg, 0, 0, 128, 32, x, y, 96, 24);
+        ctx.drawImage(cloudImg, 0, 0, 128, 32, x, y, 128, 32);
       }
     }
 
@@ -352,7 +353,7 @@ const GAME = {
         const bx = i * 350 - this.camX;
         if (bx > -100 && bx < this.canvas.width + 50) {
           const by = (LEVEL.height - 2) * W - 24;
-          ctx.drawImage(bushImg, 0, 0, 128, 16, bx, by, 96, 12);
+          ctx.drawImage(bushImg, 0, 0, 128, 16, bx, by, 128, 16);
         }
       }
     }
@@ -363,6 +364,7 @@ const GAME = {
     const c0 = Math.floor(this.camX / W);
     const c1 = Math.min(LEVEL.width - 1, Math.ceil((this.camX + this.canvas.width) / W));
     const groundImg = ASSETS.get('ground');
+    const brickImg = ASSETS.get('brick');
     const questionImg = ASSETS.get('question');
     const usedImg = ASSETS.get('used');
 
@@ -385,8 +387,11 @@ const GAME = {
         }
         
         if (t.type === 'solid') {
-          if (groundImg) {
-            ctx.drawImage(groundImg, x, y, W, W);
+          // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質，增加層次
+          const isGround = row >= LEVEL.height - 2;
+          const solidImg = isGround ? groundImg : brickImg;
+          if (solidImg) {
+            ctx.drawImage(solidImg, x, y, W, W);
           } else {
             ctx.fillStyle = '#c84c0c';
             ctx.fillRect(x, y, W, W);
@@ -449,7 +454,7 @@ const GAME = {
     for (const item of this.popItems) {
       if (item.type === 'coin') {
         if (coinImg) {
-          ctx.drawImage(coinImg, item.x - this.camX, item.y, 16, 16);
+          ctx.drawImage(coinImg, item.x - this.camX, item.y, 24, 24);
         } else {
           ctx.fillStyle = '#ffd700';
           ctx.beginPath();
