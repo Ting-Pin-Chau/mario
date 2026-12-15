@@ -7,12 +7,12 @@ const SOUND = {
   ready: false,
 
   paths: {
-    jump:     '../03_音效音樂/jump.wav',
-    coin:     '../03_音效音樂/coin.wav',
-    stomp:    '../03_音效音樂/stomp.wav',
-    powerup:  '../03_音效音樂/powerup.wav',
-    gameover: '../03_音效音樂/gameover.wav',
-    bgm:      '../03_音效音樂/bgm_main.wav'
+    jump:     'assets/音效/jump.wav',
+    coin:     'assets/音效/coin.wav',
+    stomp:    'assets/音效/stomp.wav',
+    powerup:  'assets/音效/powerup.wav',
+    gameover: 'assets/音效/gameover.wav',
+    bgm:      'assets/音效/bgm_main.wav'
   },
 
   load(callback) {
