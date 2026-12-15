@@ -6,9 +6,31 @@ const SAVE = {
   defaults() {
     return {
       coins: 0, unlocked: 1, best: 0, finished: false, volume: 0.6, muted: false,
-      owned: { mushroom: false, fire: false, ice: false, life: false, star: false, clock: false },
+      campaign: 0, spaceSkill: false,
+      alternate: { unlocked: 1, best: 0, finished: false },
+      owned: {
+        mushroom: false, fire: false, ice: false, life: false, charm: false,
+        clock: false, penguin: false, fly: false, star: false
+      },
       equipped: 'small'
     };
+  },
+
+  progress(saved) {
+    const unlocked = Number.isSafeInteger(saved?.unlocked)
+      ? Math.max(1, Math.min(LEVELS.length, saved.unlocked)) : 1;
+    const best = Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
+    return { unlocked, best, finished: unlocked === LEVELS.length && saved.finished === true };
+  },
+
+  switchCampaign() {
+    const data = this.data;
+    const previous = this.progress(data);
+    Object.assign(data, data.alternate);
+    data.alternate = previous;
+    data.campaign = 1 - data.campaign;
+    LEVEL.selectCampaign(data.campaign);
+    this.save();
   },
 
   load() {
@@ -16,17 +38,28 @@ const SAVE = {
     try {
       const saved = JSON.parse(localStorage.getItem(this.KEY));
       if (!saved) return;
-      for (const key of ['coins', 'best', 'unlocked']) {
-        if (Number.isSafeInteger(saved[key]) && saved[key] >= 0) data[key] = saved[key];
-      }
-      data.unlocked = Math.max(1, Math.min(LEVELS.length, data.unlocked));
-      data.finished = data.unlocked === LEVELS.length && saved.finished === true;
+      // 舊版都叫 star。用各版獨有的欄位區分護符和星星。
+      const legacy = saved.campaign === undefined;
+      const teamSave = legacy && (saved.owned?.penguin !== undefined || saved.owned?.fly !== undefined);
+      const charmSave = legacy && !teamSave;
+      data.campaign = teamSave || saved.campaign === 1 ? 1 : 0;
+      data.spaceSkill = teamSave || saved.spaceSkill === true;
+      Object.assign(data, this.progress(saved));
+      data.alternate = this.progress(saved.alternate);
+      if (Number.isSafeInteger(saved.coins) && saved.coins >= 0) data.coins = saved.coins;
       data.muted = saved.muted === true;
       if (Number.isFinite(saved.volume)) data.volume = Math.max(0, Math.min(1, saved.volume));
       for (const key of Object.keys(data.owned)) data.owned[key] = saved.owned?.[key] === true;
-      if (typeof saved.equipped === 'string' && data.owned[saved.equipped] === true) data.equipped = saved.equipped;
+      if (charmSave) {
+        data.owned.charm = data.owned.star;
+        data.owned.star = false;
+      }
+      const equipped = charmSave && saved.equipped === 'star' ? 'charm' : saved.equipped;
+      if (typeof equipped === 'string' && data.owned[equipped] === true) data.equipped = equipped;
     } catch {
       this.persistent = false;
+    } finally {
+      LEVEL.selectCampaign(data.campaign);
     }
   },
 

@@ -80,7 +80,8 @@ class Projectile {
   }
 }
 
-// 花朵：從火焰花塊／冰凍花塊／問號塊頂出，坐在塊上等玩家吃
+// 花朵／特殊道具：從火焰花塊／冰凍花塊／問號塊頂出，坐在塊上等玩家吃
+// kind: 'fire' | 'ice' | 'penguin' | 'fly' | 'star'
 class Flower {
   constructor(x, targetY, kind) {
     this.x = x;
@@ -88,7 +89,7 @@ class Flower {
     this.targetY = targetY;
     this.w = CONFIG.FLOWER.SIZE;
     this.h = CONFIG.FLOWER.SIZE;
-    this.kind = kind;       // 'fire' | 'ice'
+    this.kind = kind;
     this.t = 0;             // 計時（浮動動效用）
     this.taken = false;
   }
@@ -107,6 +108,13 @@ class Flower {
     const bob = this.settled ? Math.sin(this.t * 4) * 2 : 0;
     const cx = this.x + this.w / 2 - camX;
     const cy = this.y + this.h / 2 + bob;
+
+    // 特殊道具（企鵝／飛行帽／星星）：各自的圖示
+    if (this.kind === 'penguin' || this.kind === 'fly' || this.kind === 'star') {
+      this.drawSpecial(ctx, cx, cy);
+      return;
+    }
+
     const petal = this.kind === 'fire' ? '#ff5a2c' : '#7fd4ff';
     const core = this.kind === 'fire' ? '#ffd23e' : '#ffffff';
     // 四片花瓣
@@ -125,6 +133,50 @@ class Flower {
     // 葉子
     ctx.fillStyle = '#2e8b57';
     ctx.fillRect(cx - 2, this.y + this.h - 6, 4, 6);
+  }
+
+  // 特殊道具圖示：企鵝＝黑白身體＋橘嘴；飛行帽＝棕帽＋風鏡；星星＝金色五角星
+  drawSpecial(ctx, cx, cy) {
+    if (this.kind === 'penguin') {
+      ctx.fillStyle = '#1e3a5f';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 9, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f0f4f8';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 5.5, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff9f1a';
+      ctx.fillRect(cx - 2, cy - 4, 5, 4); // 嘴
+      ctx.fillStyle = '#000';
+      ctx.fillRect(cx - 5, cy - 7, 2, 2);
+      ctx.fillRect(cx + 3, cy - 7, 2, 2);
+    } else if (this.kind === 'fly') {
+      ctx.fillStyle = '#8b5a2b';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 10, 7, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.fillRect(cx - 12, cy - 2, 24, 4); // 帽檐
+      ctx.fillStyle = '#cfe8ff';
+      ctx.fillRect(cx - 7, cy + 1, 14, 4);  // 風鏡
+    } else {
+      // 星星：金色五角＋閃爍
+      const flash = Math.floor(this.t * 6) % 2 === 0;
+      ctx.fillStyle = flash ? '#ffd700' : '#ffec6e';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 11 : 4.5;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#b8860b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
   }
 }
 

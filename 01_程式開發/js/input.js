@@ -26,10 +26,22 @@ const Input = {
   },
 
   init() {
+    const binding = document.getElementById('binding');
+    const refresh = () => {
+      binding.textContent = SAVE.data.spaceSkill ? '空白鍵技能 ⇄' : '空白鍵跳躍 ⇄';
+    };
+    refresh();
+    binding.addEventListener('click', () => {
+      SAVE.data.spaceSkill = !SAVE.data.spaceSkill;
+      SAVE.save();
+      refresh();
+      binding.blur();
+    });
     for (const type of ['keydown', 'keyup']) {
       window.addEventListener(type, e => {
         const key = e.key.toLowerCase();
-        const action = this.ACTIONS[key];
+        const action = this.sources.get(key) ||
+          (key === ' ' && SAVE.data.spaceSkill ? 'fire' : this.ACTIONS[key]);
         if (!action) return;
         if (type === 'keydown' && (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT')) return;
         e.preventDefault();

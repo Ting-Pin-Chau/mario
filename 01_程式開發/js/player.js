@@ -14,8 +14,11 @@ class Player {
     this.wallJumpLock = 0;    // 蹬牆跳後鎖定水平操作的計時
     this.invincible = 0;      // 受傷後無敵計時
     this.form = 'small';      // 'small' | 'big'（小→大→變身 的形態梯度）
-    this.power = 'small';     // 'small' | 'fire' | 'ice'（吃到花朵後獲得技能＝變身）
+    this.power = 'small';     // 'small' | 'fire' | 'ice' | 'penguin' | 'fly'（技能＝變身）
     this.fireCooldown = 0;    // 發射火球／冰球的冷卻計時
+    this.sliding = false;     // 企鵝：在雪地上高速滑行中
+    this.flyBoostUsed = false;// 飛行帽：本次落地是否已用過上升助推（落地重置）
+    this.starTimer = 0;       // 無敵星星：剩餘秒數（獨立計時，與形態無關）
     this.dead = false;
     // 初始為小形態
     this.w = P.SMALL_WIDTH;
@@ -25,8 +28,20 @@ class Player {
   // 吃到花朵：取得對應屬性並變身成大形態（花朵＝變身＋變大）
   getFlower(kind) {
     this.power = kind;
+    this.sliding = false;
+    this.flyBoostUsed = false;
     this.fireCooldown = 0;
     this.grow();
+  }
+
+  // 取得特殊道具（問號塊／商店裝備）：
+  // 企鵝／飛行帽＝變身＋變大（與花朵相同梯度）；星星＝獨立計時，不影響形態
+  getSpecial(kind) {
+    if (kind === 'penguin' || kind === 'fly') {
+      this.getFlower(kind);
+    } else if (kind === 'star') {
+      this.starTimer = CONFIG.STAR.DURATION;
+    }
   }
 
   // 變大：小形態→大形態（腳錨定，往上長高）；已是大形態則不變
@@ -50,13 +65,41 @@ class Player {
   }
 
   // 嘗試發射火球／冰球（回傳 Projectile 或 null）
+  // 飛行帽：技能鍵＝起飛（不發射彈幕，回傳 null）；企鵝：發射冰球
   tryFire() {
-    if (this.power === 'small') return null;
+    if (this.power === 'small' || this.power === 'fly') return null;
     if (this.fireCooldown > 0) return null;
     this.fireCooldown = CONFIG.PLAYER.FIRE_COOLDOWN;
+    const kind = this.power === 'penguin' ? 'ice' : this.power;
     const x = this.facing > 0 ? this.x + this.w : this.x - 12;
     const y = this.y + this.h * 0.35;
-    return new Projectile(x, y, this.facing, this.power);
+    return new Projectile(x, y, this.facing, kind);
+  }
+
+  // 飛行帽起飛：每次落地只有一次上升助推（落地後重置）
+  flyTakeoff() {
+    if (this.flyBoostUsed) return;
+    this.flyBoostUsed = true;
+    this.coyote = 0;
+    this.vy = -CONFIG.FLY.LIFT_VELOCITY;
+    this.onGround = false;
+  }
+
+  // 腳下是否為雪地（企鵝滑行判定）：檢查腳底兩格下方是否為 snow 地塊
+  onSnow() {
+    if (LEVELS[LEVEL.currentIndex].ice) {
+      const tile = LEVEL.tileAt(Math.floor((this.x + this.w / 2) / CONFIG.TILE),
+        Math.floor((this.y + this.h + 2) / CONFIG.TILE));
+      return tile.type === 'solid';
+    }
+    const W = CONFIG.TILE;
+    const row = Math.floor((this.y + this.h + 2) / W);
+    const c0 = Math.floor((this.x + 2) / W);
+    const c1 = Math.floor((this.x + this.w - 2) / W);
+    for (let c = c0; c <= c1; c++) {
+      if (LEVEL.tileAt(c, row).type === 'snow') return true;
+    }
+    return false;
   }
 
   update(dt, input) {
@@ -67,6 +110,7 @@ class Player {
     this.invincible = Math.max(0, this.invincible - dt);
     this.wallJumpLock = Math.max(0, this.wallJumpLock - dt);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.starTimer = Math.max(0, this.starTimer - dt);
 
     // --- 水平移動 ---
     const left = input.isDown('left');
@@ -80,17 +124,30 @@ class Player {
       dir = 0;
     }
 
-    const accel = this.onGround ? P.ACCEL : P.AIR_ACCEL;
-    if (dir !== 0) {
-      this.vx += dir * accel * dt;
-      this.vx = Math.max(-P.SPEED, Math.min(P.SPEED, this.vx));
+    // --- 企鵝滑行：在雪地上、按住左／右＋按一次 S → 持續高速滑行 ---
+    if (this.power === 'penguin' && !this.sliding &&
+        this.onGround && dir !== 0 && this.onSnow() && input.consume('down')) {
+      this.sliding = true;
       this.facing = dir;
+    }
+
+    if (this.sliding) {
+      // 滑行中：固定高速，按左／右僅轉彎（操控方向）
+      if (dir !== 0) this.facing = dir;
+      this.vx = this.facing * CONFIG.PENGUIN.SLIDE_SPEED;
     } else {
-      // 摩擦力減速
-      const ice = this.onGround && LEVELS[level.currentIndex].ice;
-      const fr = P.FRICTION * dt * (this.onGround ? (ice ? 0.24 : 1) : 0.3);
-      if (Math.abs(this.vx) <= fr) this.vx = 0;
-      else this.vx -= Math.sign(this.vx) * fr;
+      const accel = this.onGround ? P.ACCEL : P.AIR_ACCEL;
+      if (dir !== 0) {
+        this.vx += dir * accel * dt;
+        this.vx = Math.max(-P.SPEED, Math.min(P.SPEED, this.vx));
+        this.facing = dir;
+      } else {
+        // 摩擦力減速
+        const ice = LEVELS[level.currentIndex].ice;
+        const fr = P.FRICTION * dt * (this.onGround ? (ice ? 0.24 : 1) : 0.3);
+        if (Math.abs(this.vx) <= fr) this.vx = 0;
+        else this.vx -= Math.sign(this.vx) * fr;
+      }
     }
 
     // --- 貼牆偵測（身體上、中、下三個點）---
@@ -117,6 +174,7 @@ class Player {
                           this.vy > 0 && this.wallDir === dir;
     if (this.onGround || this.coyote > 0 || wantsWallJump) {
       if (input.consumeJump() || jumpHeld) {
+        this.sliding = false; // 企鵝：按 W 跳躍 → 結束滑行
         if (wantsWallJump) {
           // 蹬牆跳：往反方向彈出
           this.vy = -P.WALL_JUMP_Y;
@@ -134,7 +192,7 @@ class Player {
     }
 
     // 放開跳躍鍵提前放開 → 縮短跳躍高度（手把感；按住則維持完整跳躍並連續跳）
-    if (!input.isDown('jump') && this.vy < -200) {
+    if (!this.flyBoostUsed && !input.isDown('jump') && this.vy < -200) {
       this.vy = -200;
     }
 
@@ -143,6 +201,10 @@ class Player {
     this.vy += CONFIG.GRAVITY * (fast ? 2 : 1) * dt;
     let maxFall = fast ? CONFIG.FAST_FALL : CONFIG.MAX_FALL;
     if (this.wallSliding) maxFall = P.WALL_SLIDE_MAX; // 蹬牆時緩慢下降
+    // 飛行帽：上升助推用過且已離地 → 滑翔緩降（限制下落速度）
+    if (this.power === 'fly' && this.flyBoostUsed && !this.onGround) {
+      maxFall = Math.min(maxFall, CONFIG.FLY.GLIDE_FALL_MAX);
+    }
     if (this.vy > maxFall) this.vy = maxFall;
 
     // --- 移動與碰撞（先 X 後 Y）---
@@ -151,22 +213,38 @@ class Player {
     this.moveY(this.vy * dt);
 
     if (this.onGround) this.coyote = P.COYOTE_TIME;
+
+    // 企鵝滑行結束判定：離地、或腳下不再是雪地 → 結束滑行
+    if (this.sliding && (this.power !== 'penguin' || !this.onGround || !this.onSnow())) {
+      this.sliding = false;
+    }
   }
 
   moveX(dx) {
     if (dx === 0) return;
     this.x = Math.max(0, Math.min(LEVEL.width * CONFIG.TILE - this.w, this.x + dx));
-    const hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
-    if (hits.length > 0) {
-      if (dx > 0) {
-        const col = Math.min(...hits.map(h => h.col));
-        this.x = col * CONFIG.TILE - this.w - 0.01;
-      } else {
-        const col = Math.max(...hits.map(h => h.col));
-        this.x = (col + 1) * CONFIG.TILE + 0.01;
+    let hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
+    if (hits.length === 0) return;
+
+    // 企鵝滑行：側面撞磚塊 → 撞碎磚塊並持續滑行；撞其他牆 → 結束滑行
+    if (this.sliding) {
+      const bricks = hits.filter(h => LEVEL.tileAt(h.col, h.row).type === 'brick');
+      if (bricks.length > 0) {
+        for (const h of bricks) GAME.onBrickBump(h.col, h.row, true);
+        hits = hits.filter(h => LEVEL.isSolid(h.col, h.row));
+        if (hits.length === 0) return; // 磚塊全碎：繼續滑行
       }
-      this.vx = 0;
+      this.sliding = false;
     }
+
+    if (dx > 0) {
+      const col = Math.min(...hits.map(h => h.col));
+      this.x = col * CONFIG.TILE - this.w - 0.01;
+    } else {
+      const col = Math.max(...hits.map(h => h.col));
+      this.x = (col + 1) * CONFIG.TILE + 0.01;
+    }
+    this.vx = 0;
   }
 
   moveY(dy) {
@@ -180,6 +258,7 @@ class Player {
         this.y = row * CONFIG.TILE - this.h - 0.01;
         this.vy = 0;
         this.onGround = true;
+        this.flyBoostUsed = false; // 飛行帽：落地重置上升助推
       } else {
         // 頭頂到地塊：頂特殊塊（問號塊→金幣、火焰花塊／冰凍花塊→花朵）
         const row = Math.max(...hits.map(h => h.row));
@@ -191,6 +270,10 @@ class Player {
           GAME.onQuestionBlock(col, row);
         } else if (base === 'fireBlock' || base === 'iceBlock') {
           GAME.onFlowerBlock(col, row, base === 'fireBlock' ? 'fire' : 'ice');
+        } else if (base === 'brick') {
+          // 磚塊：大形態／飛行帽狀態 → 撞碎；小形態 → 只晃動不碎
+          const canBreak = this.form === 'big' || this.power === 'fly';
+          GAME.onBrickBump(col, row, canBreak);
         }
       }
     }
@@ -232,7 +315,7 @@ class Player {
       }
       ctx.restore();
 
-      // 能力色調疊加（火焰花＝橘紅光暈、冰凍花＝冰藍光暈）
+      // 能力色調疊加（火焰花＝橘紅光暈、冰凍花＝冰藍光暈、企鵝＝深藍身體＋白肚皮）
       if (this.power === 'fire') {
         ctx.save();
         ctx.globalAlpha = 0.25;
@@ -245,6 +328,19 @@ class Player {
         ctx.fillStyle = '#59c2e8';
         ctx.fillRect(x, y, this.w, this.h);
         ctx.restore();
+      } else if (this.power === 'penguin') {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#1e3a5f';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = '#f0f4f8';
+        ctx.fillRect(x + this.w * 0.22, y + this.h * 0.35, this.w * 0.56, this.h * 0.62);
+        ctx.restore();
+        // 橘色嘴巴（朝面向方向）
+        ctx.fillStyle = '#ff9f1a';
+        const beakX = this.facing === 1 ? x + this.w - 2 : x - 6;
+        ctx.fillRect(beakX, y + this.h * 0.22, 8, 5);
       }
     } else {
       // 備用：佔位圖形（依能力變色）
@@ -260,6 +356,41 @@ class Player {
       ctx.fillStyle = '#000';
       const eyeX = this.facing === 1 ? x + this.w - 10 : x + 6;
       ctx.fillRect(eyeX, y + 12, 4, 6);
+    }
+
+    // 飛行帽：棕色飛行帽＋風鏡（精靈圖與備用圖都套用的外掛圖形）
+    if (this.power === 'fly') {
+      ctx.fillStyle = '#8b5a2b';
+      ctx.fillRect(x + 2, y - 5, this.w - 4, 9);   // 帽頂
+      ctx.fillRect(x - 2, y + 2, this.w + 4, 3);   // 帽檐
+      ctx.fillStyle = '#cfe8ff';
+      ctx.fillRect(x + 3, y + 5, this.w - 6, 3);   // 風鏡
+    }
+
+    // 無敵星星：金色閃爍光環（獨立於形態）
+    if (this.starTimer > 0) {
+      const flash = Math.floor(performance.now() / 100) % 2 === 0;
+      ctx.save();
+      ctx.globalAlpha = flash ? 0.6 : 0.3;
+      ctx.strokeStyle = '#ffd700';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x - 3, y - 3, this.w + 6, this.h + 6);
+      ctx.restore();
+    }
+
+    // 企鵝滑行：白色速度線（拖在身后）
+    if (this.sliding) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 2;
+      const back = -this.facing; // 身後的延伸方向
+      for (let i = 1; i <= 3; i++) {
+        const ly = y + this.h * (0.25 + i * 0.22);
+        const lx = this.facing === 1 ? x - 4 : x + this.w + 4;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx + back * (6 + i * 3), ly);
+        ctx.stroke();
+      }
     }
 
     // 蹬牆狀態提示（半透明藍色光暈）

@@ -17,5 +17,9 @@ nav button:last-child { flex: 1.8; color: #ffda74; }
   nav { display: flex; gap: 4px; }
   #help span { display: none; }
   #help { justify-content: center; }
-  main { width: min(98vw, calc((100dvh - 112px) * 1.875)); }
+  #binding { display: none; }
+  main { width: min(98vw, calc((100dvh - 146px) * 1.875)); }
 }
+details { font-size: 14px; line-height: 1.65; margin-top: 6px; }
+summary, button { cursor: pointer; }
+summary { color: #ffda74; }

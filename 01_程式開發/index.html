@@ -16,9 +16,16 @@
       <button data-action="jump">跳／確認</button>
     </nav>
     <div id="help">
-      <span><b>A D</b> 移動　<b>空白 / W</b> 跳躍、確認　<b>S</b> 快降、進管　<b>J</b> 技能　<b>P</b> 暫停　<b>Esc</b> 選單</span>
+      <span><b>A D</b> 移動　<b>W</b> 跳／確認　<b>S</b> 快降、滑行、進管　<b>J</b> 技能　<b>P</b> 暫停　<b>Esc</b> 選單</span>
+      <button id="binding">空白鍵跳躍</button>
       <div><button id="mute">靜音 M</button> <input aria-label="音量" type="range" id="volume" min="0" max="1" step="0.05"></div>
     </div>
+    <details>
+      <summary>兩條路線與特殊操作</summary>
+      <p>選關時按 S 或 ↓ 切換「冒險」與「挑戰」。各自記錄關卡和最高分，金幣與九件裝備共用。點擊空白鍵設定可切換跳躍或技能，W 與 J 保持不變。</p>
+      <p>企鵝在雪地或冰原上按住方向再按 S 即可滑行，撞敵、撞紅磚或發射冰球。飛行帽每次落地後可用 J 助推一次，接著滑翔。大形態也能從下方頂碎紅磚。</p>
+      <p>星光護符保護 10 秒，無敵星星可在 5 秒內撞飛敵人。冒險水管按 ↓ 進入，挑戰沙漠的水管站上即傳送。</p>
+    </details>
   </main>
   <script src="js/config.js"></script>
   <script src="js/save.js"></script>

@@ -5,7 +5,7 @@
 //   kind: 'mushroom' 長大菇｜'special' 該關特殊道具（由 level.special 決定，第 1 關＝火焰花）
 //   長大菇規則：小人身吃→變大人；已是大身／變身狀態吃→只加分、不會退化
 
-const LEVELS = [
+const ADVENTURE = [
   {
     name: '草原',
     skyColor: '#5c94fc',
@@ -102,7 +102,174 @@ function buildStage(spec) {
   return { ...spec, map: grid.map(row => row.join('')), items, pipes };
 }
 
+// 挑戰路線保留另一套地形、道具和主題。各關寬度直接由地圖決定。
+const CHALLENGE = [
+  {
+    name: '草原',
+    skyColor: '#5c94fc',
+    special: 'fire',    // 本關特殊道具：火焰花（吃到後可發射彈跳火球）
+    items: [
+      { col: 26,  row: 10, kind: 'mushroom' },  // 開局：長大菇（問號塊內）
+      { col: 44,  row: 10, kind: 'special' },   // 中局：火焰花（問號塊內）
+      { col: 110, row: 10, kind: 'mushroom' },  // 中尾：長大菇（問號塊內）
+      { col: 136, row: 10, kind: 'special' }    // 尾聲：火焰花（問號塊內）
+    ],
+    map: [
+      '                                                                                                                                                                                         ',
+      '                                                                                                                                                                                         ',
+      '                                                                                                                                                                                         ',
+      '                                                                      oo  oo                                                                                                             ',
+      '                                                                      ##  ##                                                                                                             ',
+      '                                                                      ##  ##                    oo                                                                                       ',
+      '                                                                      ##oo##                    ##                                                                          #            ',
+      '                                                                      ##  ##               oo                                                                              ##            ',
+      '                                                                      ##  ##               ##                                                                             ###            ',
+      '                                                                      ##oo##          oo                                                                                 ####            ',
+      '                          ?                 ?         oo   oo   oo    ##  ##          ##                      ?       ooo               ?                               #####            ',
+      '                                                         o    o    o  ##  ##     oo                                                                                    ######            ',
+      '                                                      ##   ##   ##        ##     ##                                                             ooo                   #######            ',
+      '   P   ooo  G              T     G          G  T                          ##  G                        G    T      G                      G      T      GG           ######## oo  F      ',
+      '####################   #############   ############                  #############################################################   ####################################################',
+      '####################   #############   ############                  #############################################################   ####################################################'
+    ],
+    pipes: []
+  },
+  {
+    name: '沙漠',
+    skyColor: '#e8c878',
+    theme: 2,
+    special: 'fire',
+    items: [
+      { col: 6,   row: 10, kind: 'mushroom' },
+      { col: 49,  row: 10, kind: 'special' },
+      { col: 128, row: 10, kind: 'mushroom' },
+      { col: 166, row: 10, kind: 'special' }
+    ],
+    map: [
+      '',
+      '',
+      '',
+      '',
+      '',
+      '                                                                                                                                                                                       #',
+      '                                                                                                                                                                                      ##',
+      '                                                                                                                                                                                     ###',
+      '                                                                                                                                                                                ooooooo#',
+      '                                                                                      oooo                                                                                         #####',
+      '      ?               oooo                       ?                                    ####                    BBBBB  BBBB       ?                                     ?           ######',
+      '                      ####                        ooo                               ########                                                                                     #######',
+      '                    ########                      ######                          ############                 ooooooooo                                                        ########',
+      '   P              ############          G         ######                G       ################    G   G                           T            G    G         T              #########  F',
+      '########################################################            ##########################################################################################################################',
+      '########################################################            ##########################################################################################################################'
+    ],
+    pipes: [{ col: 53, row: 10, targetCol: 69, targetRow: 14 }]  // 高平台水管→傳送到坑洞對側（關內高度調整）
+  },
+  {
+    name: '雪地',
+    skyColor: '#c8e0f0',
+    theme: 3,
+    special: 'penguin',
+    items: [
+      { col: 8,   row: 10, kind: 'mushroom' },
+      { col: 55,  row: 10, kind: 'special' },
+      { col: 135, row: 8,  kind: 'mushroom' },
+      { col: 175, row: 10, kind: 'special' }
+    ],
+    map: [
+
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '                                                                                                                                       ?',
+      '                                                                                                                                                                                 ooooo',
+      '        ?                                              ?         ooooo          BBBBBB                                                  oooo          BBBBBB                   ?',
+      '                                                                #######                                                               #######',
+      '                                oooooo                          #######                     oooooo      BB               oooooo       #######                     oooooo',
+      '   P           G      T  G    sssssssssssssssssssssssssssssss         G         G      T  sssssssssssssssssssssssss    ssssssssssss         G         G      T  sssssssssssssssssssssssssssssss  G    F',
+      '###################################################################################################################    ####################################################################################',
+      '###################################################################################################################    ####################################################################################'
+    ],
+    pipes: []
+  },
+  {
+    name: '空中',
+    skyColor: '#d0e8f8',
+    theme: 4,
+    special: 'fly',
+    items: [
+      { col: 16,  row: 9,  kind: 'mushroom' },
+      { col: 52,  row: 6,  kind: 'special' },
+      { col: 107, row: 8,  kind: 'mushroom' },
+      { col: 152, row: 7,  kind: 'special' }
+    ],
+    map: [
+
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '                                                    ?                          BBB',
+      '                                                                ooo                                                     BBB                             ?',
+      '                                                      G       #########         T                          ?                           oooG              ',
+      '                ?                                #########                 ##########                                               ###########',
+      '                           ooo       ########                                            ##########         G        ###########                   ###########          T',
+      '                  G      ########                                                                      ##########                                                 ###########       ooo',
+      '             ########                                                                                                                                                            ###########        G',
+      '   P                                                                                                                                                                                            #########         F',
+      '###########                                                                                                                                                                                                  ###########',
+      '###########                                                                                                                                                                                                  ###########'
+    ],
+    pipes: []
+  },
+  {
+    name: '城堡',
+    skyColor: '#3a2a4a',
+    theme: 5,
+    special: 'star',
+    items: [
+      { col: 8,   row: 10, kind: 'mushroom' },
+      { col: 50,  row: 8,  kind: 'special' },
+      { col: 140, row: 7,  kind: 'mushroom' },
+      { col: 210, row: 6,  kind: 'special' }
+    ],
+    map: [
+      '',
+      '',
+      '',
+      '##########################################################################################################################################################################################################################',
+      '',
+      '',
+      '                                                                                                                                                                                                                  ?',
+      '                                                                                                                                            ?',
+      '                                                  ?',
+      '                                                                                               oo                                                                                                               ooooo',
+      '        ?           BBBBB                                   oo                                 ##                     BBBBB       ##      ooooo                                                                 #####',
+      '                                                ooooo       ##                                 ##                                 ##      #####                      ##                            BBBBBB',
+      '                    ooooo                       #####    ########                           ########                           ########                           ########                                  ###',
+      '   P                          G                             ##        G              T         ##   G                             ##             G              T    ##   G                             G                       F',
+      '########################################    ###############################    ###############################    ####################################    ###############################    ########################################',
+      '########################################    ###############################    ###############################    ####################################    ###############################    ########################################'
+    ],
+    pipes: []
+  }
+];
+
+const CAMPAIGNS = [ADVENTURE, CHALLENGE];
+let LEVELS = ADVENTURE;
+
 const LEVEL = {
+  selectCampaign(index) {
+    LEVELS = CAMPAIGNS[index];
+  },
+
   grid: [],
   width: 0,
   height: 0,
@@ -136,6 +303,8 @@ const LEVEL = {
         const x = col * W, y = row * W;
         switch (ch) {
           case '#': cells.push({ type: 'solid' }); break;
+          case 'B': cells.push({ type: 'brick', baseTile: 'brick' }); break;
+          case 's': cells.push({ type: 'snow' }); break;
           case '?': {
             // 問號塊：若 items 資料配置在此塊，道具藏在塊內（頂到時才冒出）
             const itemData = (level.items || []).find(it => it.col === col && it.row === row);
@@ -215,16 +384,18 @@ const LEVEL = {
     const t = this.tileAt(col, row);
     return t.type === 'solid' || t.type === 'question' || t.type === 'used' ||
            t.type === 'fireBlock' || t.type === 'iceBlock' || t.type === 'pipe' ||
-           t.type === 'bumping';
+           t.type === 'brick' || t.type === 'snow' || t.type === 'bumping';
   },
 
   // 頂特殊塊：回傳 baseTile，沒頂到則回傳 null
+  // 磚塊：只回傳 'brick'（類型不改，碎裂／晃動由 GAME.onBrickBump 決定）
   bumpBlock(col, row) {
     const t = this.tileAt(col, row);
     if (t.type === 'question' || t.type === 'fireBlock' || t.type === 'iceBlock') {
       t.type = 'used';
       return t.baseTile;
     }
+    if (t.type === 'brick') return 'brick';
     return null;
   },
 

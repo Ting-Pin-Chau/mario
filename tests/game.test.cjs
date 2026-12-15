@@ -10,7 +10,7 @@ const html = read('index.html');
 const files = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 const source = files.map(read).join('\n');
 const create = new Function('window', 'localStorage', 'navigator', source +
-  '\nreturn { GAME, LEVEL, LEVELS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG };');
+  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG };');
 
 function setup(saved = null) {
   const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
@@ -64,11 +64,13 @@ test('地圖座標、出生點、旗桿、四個道具與水管落點', () => {
 });
 
 // 每位代表十個 1/60 秒步進。只按右移與跳躍，不改座標、不移除敵人。
-test('新存檔連闖五關，保留分數和生命，重新讀取仍為全通', () => {
+function replay(campaign, keysByStage) {
   const { g, input, save, tick, press } = setup();
+  if (campaign === 1) press('down');
+  assert.equal(save.data.campaign, campaign);
   press('accept');
   input.set('d', 'right', true);
-  for (const [index, keys] of routes.entries()) {
+  for (const [index, keys] of keysByStage.entries()) {
     assert.equal(g.currentLevel, index);
     const lives = g.lives;
     for (const key of keys) {
@@ -89,7 +91,20 @@ test('新存檔連闖五關，保留分數和生命，重新讀取仍為全通',
   assert.equal(g.state, 'menu');
   save.load();
   assert.ok(save.data.finished && save.data.best === g.score && save.data.coins > 0);
-});
+  const coins = save.data.coins;
+  press('down');
+  assert.equal(save.data.unlocked, 1);
+  assert.equal(g.menuCursor, 0);
+  assert.equal(save.data.best, 0);
+  assert.equal(save.data.coins, coins);
+  save.load();
+  press('down');
+  assert.equal(save.data.best, g.score);
+  assert.equal(save.data.finished, true);
+}
+
+test('冒險五關連闖、重新讀取與切換路線', () => replay(0, routes));
+test('挑戰五關連闖、重新讀取與切換路線', () => replay(1, require('./challenge.json')));
 
 test('快速落下比自由落體快，牆面仍限速', () => {
   const { g, input, tick, CONFIG } = setup();
@@ -137,15 +152,15 @@ test('移動龜殼凍結無傷害，解凍恢復正負速度，靜止殼維持�
   }
 });
 
-test('商店六種效果、扣款、替換確認、取消、重新裝備與復活', () => {
+test('商店九種效果、扣款、替換確認、取消、重新裝備與復活', () => {
   const { g, save, press } = setup();
   g.enterShop();
   const items = g.getShopItems();
-  assert.equal(items.length, 6);
+  assert.equal(items.length, 9);
   g.buyShopItem(items[0]);
   assert.equal(save.data.equipped, 'small');
-  save.addCoins(200);
-  let balance = 200;
+  save.addCoins(300);
+  let balance = 300;
   for (const item of items) {
     g.enterShop();
     g.buyShopItem(item);
@@ -167,7 +182,10 @@ test('商店六種效果、扣款、替換確認、取消、重新裝備與復�
     g.startLevel(0);
     assert.equal(g.lives, item.kind === 'life' ? 4 : 3);
     assert.equal(g.time, item.kind === 'clock' ? 330 : 300);
-    if (item.kind === 'star') assert.equal(g.player.invincible, 10);
+    if (item.kind === 'charm') assert.equal(g.player.invincible, 10);
+    if (item.kind === 'star') assert.equal(g.player.starTimer, 5);
+    if (item.kind === 'penguin') assert.equal(g.player.tryFire().kind, 'ice');
+    if (item.kind === 'fly') assert.equal(g.player.power, 'fly');
     if (item.kind === 'mushroom') assert.equal(g.player.form, 'big');
     if (['fire', 'ice'].includes(item.kind)) assert.equal(g.player.tryFire().kind, item.kind);
     g.loseLife();
@@ -261,4 +279,147 @@ test('手把按鍵、失去連線、遊戲結束與重試', () => {
   press('accept');
   assert.equal(g.state, 'playing');
   assert.equal(g.lives, 3);
+});
+
+test('舊存檔依原版識別護符與星星，保留進度與空白鍵配置', () => {
+  for (const team of [false, true]) {
+    const owned = team ? { penguin: true, fly: false } : { life: false, clock: true };
+    const { save, g, press } = setup(JSON.stringify({
+      owned: { ...owned, star: true }, coins: 81, equipped: 'star', unlocked: 4
+    }));
+    for (let n = 0; n < 2; n++) {
+      assert.equal(save.data.campaign, Number(team));
+      assert.equal(save.data.spaceSkill, team);
+      assert.equal(save.data.equipped, team ? 'star' : 'charm');
+      assert.equal(save.data.owned.star, team);
+      assert.equal(save.data.owned.charm, !team);
+      assert.equal(save.data.unlocked, 4);
+      assert.equal(save.data.coins, 81);
+      press('down');
+      assert.equal(save.data.unlocked, 1);
+      press('down');
+      save.load();
+    }
+    g.startLevel(3);
+    assert.equal(g.player.starTimer, team ? 5 : 0);
+    assert.equal(g.player.invincible, team ? 0 : 10);
+  }
+});
+
+function challenge(stage) {
+  const api = setup();
+  api.press('down');
+  api.save.data.unlocked = 5;
+  api.g.startLevel(stage);
+  return api;
+}
+
+test('挑戰各關特殊道具與場景設定符合地圖', () => {
+  for (const [i, special] of ['fire', 'fire', 'penguin', 'fly', 'star'].entries()) {
+    const { g, LEVEL: l, CAMPAIGNS } = challenge(i);
+    assert.equal(g.isCastleLevel(), i === 4);
+    const stage = CAMPAIGNS[1][i];
+    for (const item of stage.items) {
+      const { col, row } = item;
+      const kind = item.kind === 'special' ? special : 'mushroom';
+      assert.equal(l.tileAt(col, row).item, kind);
+      assert.equal(l.bumpBlock(col, row), 'question');
+      g.onQuestionBlock(col, row);
+      if (kind === 'mushroom') continue;
+      const f = g.flowers[0];
+      g.player.x = f.x;
+      g.player.y = f.targetY;
+      g.updateFlowers(0.5);
+      if (kind === 'star') assert.equal(g.player.starTimer, 5);
+      else assert.equal(g.player.power, kind);
+    }
+  }
+});
+
+test('沙漠高管自動傳送，角色落在坑洞對岸', () => {
+  const { g, tick } = challenge(1);
+  g.player.x = 53 * 32;
+  g.player.y = 320 - g.player.h;
+  tick();
+  assert.equal(g.player.x + g.player.w / 2, 69.5 * 32);
+  assert.ok(g.pipeCooldown > 0);
+  assert.equal(g.currentLevel, 1);
+});
+
+test('企鵝滑行撞敵、冰球、碎磚後保持速度，跳躍結束滑行', () => {
+  const { g, input, tick, press, LEVEL: l, Goomba } = challenge(2);
+  const p = g.player;
+  p.getSpecial('penguin');
+  p.x = 103 * 32;
+  p.y = 13 * 32 - p.h;
+  tick();
+  input.set('d', 'right', true);
+  press('down');
+  assert.ok(p.sliding);
+  assert.equal(p.tryFire().kind, 'ice');
+  const enemy = new Goomba(p.x, p.y);
+  g.enemies.push(enemy);
+  g.playerEnemyCollision();
+  assert.equal(enemy.alive, false);
+  tick(10);
+  assert.equal(l.tileAt(104, 12).type, 'empty');
+  assert.equal(l.tileAt(105, 12).type, 'empty');
+  assert.equal(g.debris.length, 16);
+  assert.equal(p.vx, 260);
+  assert.ok(p.sliding);
+  press('jump');
+  assert.ok(!p.sliding);
+});
+
+test('小形態頂磚只晃動，大形態可擊碎，碎片會消失', () => {
+  const { g, LEVEL: l, tick } = challenge(1);
+  const p = g.player;
+  p.x = 110 * 32;
+  for (const big of [false, true]) {
+    if (big) p.grow();
+    p.y = 352.5;
+    p.moveY(-2);
+    assert.equal(l.tileAt(110, 10).type, big ? 'empty' : 'bumping');
+    tick(40);
+    assert.equal(l.tileAt(110, 10).type, big ? 'empty' : 'brick');
+    assert.equal(g.debris.length, 0);
+  }
+});
+
+test('飛行助推每次落地重設，滑翔限速且上升能撞敵', () => {
+  const { g, press, tick, Goomba } = challenge(3);
+  const p = g.player;
+  p.getSpecial('fly');
+  tick();
+  press('fire');
+  assert.equal(p.vy, -520);
+  const enemy = new Goomba(p.x, p.y);
+  g.enemies.push(enemy);
+  g.playerEnemyCollision();
+  assert.ok(!enemy.alive);
+  tick(10);
+  press('fire');
+  assert.ok(p.vy > -520 && p.vy < 0);
+  tick(18);
+  assert.equal(p.vy, 160);
+  tick(45);
+  assert.ok(p.onGround && !p.flyBoostUsed);
+});
+
+test('城堡火星、星星倒數、撞敵得分、暫停與恢復', () => {
+  const { g, press, tick, Goomba } = challenge(4);
+  const p = g.player;
+  p.getSpecial('star');
+  const enemy = new Goomba(p.x, p.y);
+  g.enemies.push(enemy);
+  tick();
+  assert.equal(g.score, 200);
+  assert.ok(!enemy.alive && g.castleParticles.length);
+  const before = [p.starTimer, g.fxTime];
+  press('pause');
+  tick(60);
+  assert.deepEqual([p.starTimer, g.fxTime], before);
+  press('pause');
+  tick(300);
+  assert.equal(p.starTimer, 0);
 });
