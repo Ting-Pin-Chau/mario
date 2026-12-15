@@ -2,11 +2,22 @@
 // 水管只做傳送：之後的關卡可用水管 { col, row, targetLevel } 傳送到其他關卡（不切換主題）
 // 圖例：# 地塊  ? 問號塊  X 已用過  o 金幣  P 玩家出生  G 蘑菇怪  T 烏龜
 //       F 旗桿  f 火焰花塊  i 冰凍花塊  n 水管  S 水管出生點  空白 空氣
+// 關卡道具（items 資料：藏在問號塊內，頂到塊時才冒出，不直接放置在地上）：
+//   每關配置 2 個長大菇＋2 個特殊道具，分佈在開局／中局／尾聲
+//   kind: 'mushroom' 長大菇｜'special' 該關特殊道具（由 level.special 決定，第 1 關＝火焰花）
+//   長大菇規則：小人身吃→變大人；已是大身／變身狀態吃→只加分、不會退化
 
 const LEVELS = [
   {
     name: '草原',
     skyColor: '#5c94fc',
+    special: 'fire',    // 本關特殊道具：火焰花（吃到後可發射彈跳火球）
+    items: [
+      { col: 26,  row: 10, kind: 'mushroom' },  // 開局：長大菇（問號塊內）
+      { col: 44,  row: 10, kind: 'special' },   // 中局：火焰花（問號塊內）
+      { col: 110, row: 10, kind: 'mushroom' },  // 中尾：長大菇（問號塊內）
+      { col: 136, row: 10, kind: 'special' }    // 尾聲：火焰花（問號塊內）
+    ],
     map: [
       '                                                                                                                                                                                         ',
       '                                                                                                                                                                                         ',
@@ -18,7 +29,7 @@ const LEVELS = [
       '                                                                      ##  ##               oo                                                                              ##            ',
       '                                                                      ##  ##               ##                                                                             ###            ',
       '                                                                      ##oo##          oo                                                                                 ####            ',
-      '               fi         ?                 ?         oo   oo   oo    ##  ##          ##                      ?       ooo               ?                               #####            ',
+      '                          ?                 ?         oo   oo   oo    ##  ##          ##                      ?       ooo               ?                               #####            ',
       '                                                         o    o    o  ##  ##     oo                                                                                    ######            ',
       '                                                      ##   ##   ##        ##     ##                                                             ooo                   #######            ',
       '   P   ooo  G              T     G          G  T                          ##  G                        G    T      G                      G      T      GG           ######## oo  F      ',
@@ -67,7 +78,16 @@ const LEVEL = {
         const x = col * W, y = row * W;
         switch (ch) {
           case '#': cells.push({ type: 'solid' }); break;
-          case '?': cells.push({ type: 'question', baseTile: 'question' }); break;
+          case '?': {
+            // 問號塊：若 items 資料配置在此塊，道具藏在塊內（頂到時才冒出）
+            const itemData = (level.items || []).find(it => it.col === col && it.row === row);
+            const cell = { type: 'question', baseTile: 'question' };
+            if (itemData) {
+              cell.item = itemData.kind === 'special' ? (level.special || 'fire') : itemData.kind;
+            }
+            cells.push(cell);
+            break;
+          }
           case 'X': cells.push({ type: 'used' }); break;
           case 'f': cells.push({ type: 'fireBlock', baseTile: 'fireBlock' }); break;
           case 'i': cells.push({ type: 'iceBlock', baseTile: 'iceBlock' }); break;

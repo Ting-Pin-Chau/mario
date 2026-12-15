@@ -7,6 +7,7 @@ const GAME = {
   enemies: [],
   projectiles: [],
   flowers: [],
+  mushrooms: [],   // 從問號塊冒出、在地面行走的長大菇
   score: 0,
   lives: CONFIG.START_LIVES,
   time: CONFIG.LEVEL_TIME,
@@ -92,6 +93,7 @@ const GAME = {
       e.type === 'goomba' ? new Goomba(e.x, e.y) : new Koopa(e.x, e.y)
     );
     for (const c of LEVEL.coins) c.taken = false;
+    this.mushrooms = [];
     this.projectiles = [];
     this.flowers = [];
     this.time = CONFIG.LEVEL_TIME;
@@ -185,6 +187,7 @@ const GAME = {
 
     this.updateProjectiles(dt);
     this.updateFlowers(dt);
+    this.updateMushrooms(dt);
 
     // 敵人更新
     for (const e of this.enemies) {
@@ -246,10 +249,32 @@ const GAME = {
         f.taken = true;
         this.player.getFlower(f.kind);
         this.score += CONFIG.FLOWER.SCORE;
-        this.addFloatText('+' + CONFIG.FLOWER.SCORE, f.x, f.y);
+        this.addFloatText((f.kind === 'fire' ? '火焰花! ' : '冰凍花! ') + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
       }
     }
     this.flowers = this.flowers.filter(f => !f.taken);
+  },
+
+  // 長大菇（從問號塊冒出）：小人身吃→變大人；已是大身／變身狀態吃→只加分、不會退化
+  updateMushrooms(dt) {
+    const p = this.player;
+    for (const m of this.mushrooms) {
+      m.update(dt);
+      if (m.taken || m.emerging) continue;
+      if (this.overlaps(p, m)) {
+        m.taken = true;
+        SOUND.play('powerup');
+        this.score += CONFIG.ITEM.MUSHROOM_SCORE;
+        if (p.form === 'small') {
+          p.grow();
+          this.addFloatText('變大了! +' + CONFIG.ITEM.MUSHROOM_SCORE, m.x, m.y - 12);
+        } else {
+          // 已是大身或變身（火焰／冰凍）：只加分、不變身也不退化
+          this.addFloatText('只加分 +' + CONFIG.ITEM.MUSHROOM_SCORE, m.x, m.y - 12);
+        }
+      }
+    }
+    this.mushrooms = this.mushrooms.filter(m => !m.taken);
   },
 
   playerEnemyCollision() {
@@ -327,7 +352,7 @@ const GAME = {
     }
   },
 
-  // 頂問號塊：播放頂起動畫，冒出金幣
+  // 頂問號塊：播放頂起動畫；塊內藏有道具時冒出道具，否則冒出金幣
   onQuestionBlock(col, row) {
     const W = CONFIG.TILE;
     const cell = LEVEL.tileAt(col, row);
@@ -337,7 +362,21 @@ const GAME = {
     // 頂起動畫
     this.bumpAnims.push({ col, row, timer: 0 });
     
-    // 冒出金幣（向上飛）
+    // 塊內藏有長大菇：冒出後在地面行走
+    if (cell.item === 'mushroom') {
+      this.mushrooms.push(new Mushroom(col * W + (W - 24) / 2, row * W - 24));
+      SOUND.play('powerup');
+      return;
+    }
+    // 塊內藏有特殊道具（火焰花等）：花朵型，坐在塊上等玩家吃
+    if (cell.item) {
+      const size = CONFIG.FLOWER.SIZE;
+      this.flowers.push(new Flower(col * W + (W - size) / 2, row * W - size, cell.item));
+      SOUND.play('powerup');
+      return;
+    }
+    
+    // 一般問號塊：冒出金幣（向上飛）
     this.popItems.push({
       type: 'coin',
       x: col * W + W / 2 - 12,
@@ -697,6 +736,7 @@ const GAME = {
     this.renderPopItems(ctx);
     this.renderFlag(ctx);
     for (const f of this.flowers) f.draw(ctx, this.camX);
+    for (const m of this.mushrooms) m.draw(ctx, this.camX);
     for (const p of this.projectiles) p.draw(ctx, this.camX);
     for (const e of this.enemies) e.draw(ctx, this.camX);
     this.player.draw(ctx, this.camX);

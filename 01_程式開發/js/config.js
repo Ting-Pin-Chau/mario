@@ -44,8 +44,13 @@ const CONFIG = {
     BOUNCE_VY: 320,      // 彈跳時的向上速度
     FIRE_BOUNCES: 5,     // 火球可彈跳次數
     ICE_BOUNCES: 1,      // 冰球可彈跳次數
+    FIRE_GRAVITY: 2.8,   // 火球重力較大：彈跳弧線縮短，每次碰地約前進 2 格
     LIFETIME: 4,         // 最長存活時間（秒）
     MAX_ACTIVE: 2        // 同畫面上限的投射物數量
+  },
+
+  ITEM: {
+    MUSHROOM_SCORE: 500 // 吃到長大菇得分（已是大身／變身時只加分、不會退化）
   },
 
   ICE: {
