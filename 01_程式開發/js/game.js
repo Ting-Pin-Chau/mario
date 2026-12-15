@@ -18,22 +18,46 @@ const GAME = {
     LEVEL.load();
     this.resetLevel();
 
-    // 等待素材載入完成後才開始遊戲迴圈
-    ASSETS.load(() => {
-      let last = performance.now();
-      let acc = 0;
-      const STEP = 1 / 60;
-      const frame = (now) => {
-        acc += Math.min((now - last) / 1000, 0.1);
-        last = now;
-        while (acc >= STEP) {
-          this.update(STEP);
-          acc -= STEP;
-        }
-        this.render();
+    // 等待素材與音效載入完成後才開始遊戲迴圈
+    let assetsReady = false;
+    let soundsReady = false;
+
+    const checkReady = () => {
+      if (assetsReady && soundsReady) {
+        // 首次使用者互動後播放 BGM
+        const startBGM = () => {
+          SOUND.playBGM();
+          document.removeEventListener('click', startBGM);
+          document.removeEventListener('keydown', startBGM);
+        };
+        document.addEventListener('click', startBGM);
+        document.addEventListener('keydown', startBGM);
+
+        let last = performance.now();
+        let acc = 0;
+        const STEP = 1 / 60;
+        const frame = (now) => {
+          acc += Math.min((now - last) / 1000, 0.1);
+          last = now;
+          while (acc >= STEP) {
+            this.update(STEP);
+            acc -= STEP;
+          }
+          this.render();
+          requestAnimationFrame(frame);
+        };
         requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
+      }
+    };
+
+    ASSETS.load(() => {
+      assetsReady = true;
+      checkReady();
+    });
+
+    SOUND.load(() => {
+      soundsReady = true;
+      checkReady();
     });
   },
 
@@ -126,6 +150,7 @@ const GAME = {
       if (stomping) {
         this.score += e.stomped();
         p.vy = -320; // 踩敵人後彈起
+        SOUND.play('stomp');
         if (e instanceof Koopa) {
           this.addFloatText('+' + CONFIG.ENEMY.STOMP_SCORE, e.x, e.y);
         } else {
@@ -155,6 +180,7 @@ const GAME = {
         c.taken = true;
         this.score += CONFIG.COIN_SCORE;
         this.addFloatText('+' + CONFIG.COIN_SCORE, c.x, c.y);
+        SOUND.play('coin');
       }
     }
   },
@@ -163,6 +189,7 @@ const GAME = {
   onQuestionBlock(col, row) {
     this.score += CONFIG.QUESTION_SCORE;
     this.addFloatText('+' + CONFIG.QUESTION_SCORE, col * CONFIG.TILE, row * CONFIG.TILE - 20);
+    SOUND.play('coin');
   },
 
   flagCollision() {
@@ -180,6 +207,7 @@ const GAME = {
     this.lives--;
     if (this.lives <= 0) {
       this.state = 'gameover';
+      SOUND.play('gameover');
       return;
     }
     // 重生：回到出生點、時間重設

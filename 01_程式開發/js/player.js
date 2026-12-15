@@ -92,6 +92,11 @@ class Player {
       this.vy = -200;
     }
 
+    // 跳躍音效
+    if (input.buffer.jump > 0 && this.onGround) {
+      SOUND.play('jump');
+    }
+
     // --- 重力與快速落下 ---
     let g = CONFIG.GRAVITY;
     if (input.isDown('down') && !this.onGround) g = CONFIG.FAST_FALL;
