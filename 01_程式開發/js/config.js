@@ -28,7 +28,8 @@ const CONFIG = {
     SHELL_SPEED: 380,    // 龜殼踢出後的速度
     STOMP_SCORE: 100,    // 踩敵人得分
     SHELL_KILL_SCORE: 200, // 龜殼消滅其他敵人得分
-    PROJECTILE_KILL_SCORE: 200 // 火球/冰球消滅敵人得分
+    PROJECTILE_KILL_SCORE: 200, // 火球消滅敵人得分
+    FREEZE_SCORE: 100    // 冰凍敵人得分
   },
 
   FLOWER: {
@@ -43,6 +44,21 @@ const CONFIG = {
     ICE_BOUNCES: 1,      // 冰球可彈跳次數
     LIFETIME: 4,         // 最長存活時間（秒）
     MAX_ACTIVE: 2        // 同畫面上限的投射物數量
+  },
+
+  ICE: {
+    FREEZE_DURATION: 5,  // 冰凍持續時間（秒），之後自動解凍
+    SHATTER_SCORE: 150   // 踩碎冰凍敵人的得分
+  },
+
+  FLAG: {
+    TOP_LIVES: 1,        // 摸到旗桿頂部額外獲得的生命數
+    TOP_ZONE_TILES: 3    // 旗桿頂部判定區域（前 N 格算頂部）
+  },
+
+  PIPE: {
+    WIDTH_TILES: 2,      // 水管寬（格）
+    TRANSITION_TIME: 0.4 // 區域切換淡入淡出時間（秒）
   },
 
   COIN_SCORE: 100,       // 吃金幣得分
