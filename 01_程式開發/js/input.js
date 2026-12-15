@@ -6,8 +6,8 @@ const Input = {
   ACTIONS: {
     'a': 'left', 'arrowleft': 'left',
     'd': 'right', 'arrowright': 'right',
-    'w': 'jump', 'arrowup': 'jump',
-    ' ': 'fire',  // 空白鍵＝技能（火球／冰球）
+    'w': 'jump', 'arrowup': 'jump', ' ': 'jump',
+    'j': 'fire',  // J＝技能（火球／冰球）
     's': 'down', 'arrowdown': 'down',
     'escape': 'menu'  // ESC＝回主選單
   },
