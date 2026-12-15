@@ -87,7 +87,8 @@ class Player {
       this.facing = dir;
     } else {
       // 摩擦力減速
-      const fr = P.FRICTION * dt * (this.onGround ? 1 : 0.3);
+      const ice = this.onGround && LEVELS[level.currentIndex].ice;
+      const fr = P.FRICTION * dt * (this.onGround ? (ice ? 0.24 : 1) : 0.3);
       if (Math.abs(this.vx) <= fr) this.vx = 0;
       else this.vx -= Math.sign(this.vx) * fr;
     }
@@ -138,11 +139,9 @@ class Player {
     }
 
     // --- 重力與快速落下 ---
-    let g = CONFIG.GRAVITY;
-    if (input.isDown('down') && !this.onGround) g = CONFIG.FAST_FALL;
-    this.vy += g * dt;
-
-    let maxFall = CONFIG.MAX_FALL;
+    const fast = input.isDown('down') && !this.onGround && this.vy >= 0;
+    this.vy += CONFIG.GRAVITY * (fast ? 2 : 1) * dt;
+    let maxFall = fast ? CONFIG.FAST_FALL : CONFIG.MAX_FALL;
     if (this.wallSliding) maxFall = P.WALL_SLIDE_MAX; // 蹬牆時緩慢下降
     if (this.vy > maxFall) this.vy = maxFall;
 
@@ -156,7 +155,7 @@ class Player {
 
   moveX(dx) {
     if (dx === 0) return;
-    this.x += dx;
+    this.x = Math.max(0, Math.min(LEVEL.width * CONFIG.TILE - this.w, this.x + dx));
     const hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
     if (hits.length > 0) {
       if (dx > 0) {
@@ -177,13 +176,13 @@ class Player {
     if (hits.length > 0) {
       if (dy > 0) {
         // 落地
-        const row = Math.max(...hits.map(h => h.row));
+        const row = Math.min(...hits.map(h => h.row));
         this.y = row * CONFIG.TILE - this.h - 0.01;
         this.vy = 0;
         this.onGround = true;
       } else {
         // 頭頂到地塊：頂特殊塊（問號塊→金幣、火焰花塊／冰凍花塊→花朵）
-        const row = Math.min(...hits.map(h => h.row));
+        const row = Math.max(...hits.map(h => h.row));
         this.y = (row + 1) * CONFIG.TILE + 0.01;
         this.vy = 0;
         const col = Math.floor((this.x + this.w / 2) / CONFIG.TILE);

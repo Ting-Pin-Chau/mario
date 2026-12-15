@@ -1,5 +1,3 @@
-// 關卡資料：共 5 關（目前只完成第 1 關「草原」，第 2～5 關籌劃中）
-// 水管只做傳送：之後的關卡可用水管 { col, row, targetLevel } 傳送到其他關卡（不切換主題）
 // 圖例：# 地塊  ? 問號塊  X 已用過  o 金幣  P 玩家出生  G 蘑菇怪  T 烏龜
 //       F 旗桿  f 火焰花塊  i 冰凍花塊  n 水管  S 水管出生點  空白 空氣
 // 關卡道具（items 資料：藏在問號塊內，頂到塊時才冒出，不直接放置在地上）：
@@ -29,20 +27,80 @@ const LEVELS = [
       '                                                                      ##  ##               oo                                                                              ##            ',
       '                                                                      ##  ##               ##                                                                             ###            ',
       '                                                                      ##oo##          oo                                                                                 ####            ',
-      '                          ?                 ?         oo   oo   oo    ##  ##          ##                      ?       ooo               ?                               #####            ',
+      '                          ?                 ?        ooo  ooo  ooo    ##  ##          ##                      ?       ooo               ?                               #####            ',
       '                                                         o    o    o  ##  ##     oo                                                                                    ######            ',
-      '                                                      ##   ##   ##        ##     ##                                                             ooo                   #######            ',
-      '   P   ooo  G              T     G          G  T                          ##  G                        G    T      G                      G      T      GG           ######## oo  F      ',
+      '                                                     ###  ###  ###               ##                                                             ooo                   #######            ',
+      '   P   ooo  G              T     G       T                                    G               G        G    T      G                      G      T      GG           ######## oo  F      ',
       '####################   #############   ############                  #############################################################   ####################################################',
       '####################   #############   ############                  #############################################################   ####################################################'
     ],
-    pipes: []  // 第 1 關沒有水管；之後加關卡時可放 { col, row, targetLevel }
+    pipes: []
   },
-  null,  // 第 2 關（籌劃中）
-  null,  // 第 3 關（籌劃中）
-  null,  // 第 4 關（籌劃中）
-  null   // 第 5 關（籌劃中）
+  buildStage({
+    name: '琥珀沙丘', skyColor: '#ffb86b', special: 'fire',
+    gaps: [[20, 2], [38, 3], [57, 3], [74, 9], [101, 3], [126, 3], [148, 3]],
+    ledges: [[15,12,3], [34,12,2], [49,11,4], [76,12,3], [81,11,3], [92,11,4],
+             [114,12,3], [118,10,4], [133,12,3], [144,11,3], [154,12,4]],
+    foes: [13, -31, 52, 68, -90, 111, -123, 138, 157, -162],
+    blocks: [8, 44, 96, 141], pipe: [62, 85]
+  }),
+  buildStage({
+    name: '霜河冰原', skyColor: '#80d5ed', special: 'ice', ice: true,
+    gaps: [[18,3], [34,3], [53,10], [78,3], [103,9], [129,3], [149,4]],
+    ledges: [[14,12,2], [25,11,4], [49,12,2], [55,12,3], [60,10,3], [72,11,4],
+             [88,12,4], [92,10,4], [105,12,3], [110,12,2], [122,12,4], [143,11,3], [155,12,3]],
+    foes: [-12, 29, -47, 70, 86, -99, 119, 137, -145, 160],
+    blocks: [8, 40, 83, 140], pipe: [65, 97]
+  }),
+  buildStage({
+    name: '雲端群島', skyColor: '#9d93e4', special: 'ice',
+    gaps: [[17,11], [40,12], [68,15], [98,12], [125,10], [146,13]],
+    ledges: [[19,12,3], [24,10,3], [42,12,3], [47,10,3], [53,12,3],
+             [70,12,3], [75,10,3], [80,12,3], [100,12,3], [105,10,3],
+             [127,11,3], [132,12,3], [148,12,3], [153,10,3], [158,12,3]],
+    foes: [13, -36, 58, 65, -89, 94, -114, 122, 139, -163],
+    blocks: [8, 31, 86, 142], pipe: [60, 84]
+  }),
+  buildStage({
+    name: '星火要塞', skyColor: '#433765', special: 'fire',
+    gaps: [[19,3], [35,10], [54,4], [71,12], [99,3], [119,13], [146,12]],
+    ledges: [[14,12,3], [27,11,3], [37,12,3], [42,10,3], [50,12,2],
+             [66,11,3], [73,12,3], [78,10,3], [84,12,2], [94,12,3],
+             [108,11,4], [121,12,3], [126,10,3], [131,12,2], [141,12,3],
+             [148,11,3], [153,10,3], [157,12,2]],
+    foes: [-13, 26, -32, 48, -62, 68, 89, -97, 106, -114, 138, -143, 161, 164],
+    blocks: [8, 24, 92, 135], pipe: [103, 116]
+  })
 ];
+
+// 以格為單位。負數敵人欄位表示龜，最後一段階梯提供衝刺旗頂的起跳點。
+function buildStage(spec) {
+  const grid = Array.from({ length: 16 }, () => Array(185).fill(' '));
+  const strip = (x, y, length, tile) => grid[y].fill(tile, x, x + length);
+  for (const y of [14, 15]) {
+    grid[y].fill('#');
+    for (const [x, length] of spec.gaps) strip(x, y, length, ' ');
+  }
+  for (const [x, y, length] of spec.ledges) {
+    strip(x, y, length, '#');
+    strip(x, y - 1, length, 'o');
+  }
+  for (let n = 0; n < 5; n++) strip(165 + n * 2, 13 - n, 10 - n * 2, '#');
+  strip(172, 7, 3, 'o');
+  grid[13][3] = 'P';
+  grid[13][178] = 'F';
+  for (const foe of spec.foes) grid[13][Math.abs(foe)] = foe < 0 ? 'T' : 'G';
+  const items = spec.blocks.map((col, i) => {
+    grid[10][col] = '?';
+    return { col, row: 10, kind: i % 2 ? 'special' : 'mushroom' };
+  });
+  for (const x of [5, 6, 7, 30, 31, 32, 87, 88, 89, 138, 139, 140, 160, 161, 162]) {
+    if (grid[13][x] === ' ' && grid[14][x] === '#') grid[13][x] = 'o';
+  }
+  const [col, exit] = spec.pipe;
+  const pipes = [{ col, row: 12, exit }, { col: exit, row: 12 }];
+  return { ...spec, map: grid.map(row => row.join('')), items, pipes };
+}
 
 const LEVEL = {
   grid: [],
@@ -54,7 +112,7 @@ const LEVEL = {
   currentIndex: 0,
   pipes: [],
 
-  // 載入指定編號的關卡（0~4）；該關尚未製作（null）時不做任何事
+  // 載入指定編號的關卡（0~4）
   load(index) {
     const level = LEVELS[index];
     if (!level) return;
@@ -98,11 +156,11 @@ const LEVEL = {
             break;
           case 'P':
             cells.push({ type: 'empty' });
-            this.spawns.player = { x, y: y + W - CONFIG.PLAYER.HEIGHT };
+            this.spawns.player = { x, y: y + W - CONFIG.PLAYER.SMALL_HEIGHT };
             break;
           case 'S':
             cells.push({ type: 'empty' });
-            this.spawns.player = { x, y: y + W - CONFIG.PLAYER.HEIGHT };
+            this.spawns.player = { x, y: y + W - CONFIG.PLAYER.SMALL_HEIGHT };
             break;
           case 'G':
             cells.push({ type: 'empty' });

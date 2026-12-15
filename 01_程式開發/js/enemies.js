@@ -17,6 +17,7 @@ class Enemy {
   // 冰凍敵人：停止移動、進入冰凍狀態
   freeze() {
     if (this.frozen) return false; // 已經冰凍了
+    this.thawSpeed = this.vx;
     this.frozen = true;
     this.frozenTimer = CONFIG.ICE.FREEZE_DURATION;
     this.vx = 0;
@@ -28,7 +29,7 @@ class Enemy {
   thaw() {
     this.frozen = false;
     this.frozenTimer = 0;
-    this.vx = -CONFIG.ENEMY.WALK_SPEED; // 恢復初始移動方向
+    this.vx = this.thawSpeed;
   }
 
   // 踩碎冰凍敵人：回傳分數
@@ -254,6 +255,7 @@ class Koopa extends Enemy {
     if (this.state === 'walk') {
       // 第一次被踩：變成靜止龜殼
       this.state = 'shell';
+      this.vx = 0;
       this.h = 26; // 殼比較扁
       this.y += 14;
       return CONFIG.ENEMY.STOMP_SCORE;
@@ -280,7 +282,7 @@ class Koopa extends Enemy {
 
   // 龜殼撞到其它敵人 → 消滅它們（冰凍中的敵人會被殼撞碎）
   shellHitCheck(others) {
-    if (this.state !== 'shellMove' || !this.alive) return 0;
+    if (this.state !== 'shellMove' || !this.alive || this.frozen || this.squishTimer > 0) return 0;
     let score = 0;
     for (const other of others) {
       if (other === this || !other.alive || other.squishTimer > 0) continue;

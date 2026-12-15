@@ -72,7 +72,9 @@ const CONFIG = {
     MUSHROOM_PRICE: 10,  // 長大菇價格（金幣）：裝備後進關直接是大人身
     FIRE_PRICE: 20,      // 火焰花價格（金幣）
     ICE_PRICE: 20,       // 冰凍花價格（金幣）
-    FUTURE_PRICE: 20     // 後續待定道具價格（金幣）：商店？？？格預示
+    LIFE_PRICE: 25,
+    STAR_PRICE: 30,
+    CLOCK_PRICE: 20
   },
 
   COIN_SCORE: 100,       // 吃金幣得分

@@ -1,27 +1,21 @@
-body {
-  margin: 0;
-  background: #1a1a2e;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  font-family: "Microsoft JhengHei", sans-serif;
-}
-
-#game-container {
-  text-align: center;
-}
-
-canvas {
-  background: #5c94fc;
-  border: 4px solid #333;
-  border-radius: 4px;
-  image-rendering: pixelated;
-}
-
-#help {
-  color: #ccc;
-  margin-top: 10px;
-  font-size: 14px;
+* { box-sizing: border-box; }
+body { color: #bed0e7; margin: 0; background: #0b1327; font: 14px 'Microsoft JhengHei', sans-serif;
+  min-height: 100dvh; display: grid; place-items: center; }
+main { width: min(96vw, 960px, calc((100dvh - 76px) * 1.875)); }
+canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; box-shadow: 0 14px 75px #0006; }
+#help, nav, #help div { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 12px; }
+#help { flex-wrap: wrap; line-height: 2; }
+#help div { margin: 0; }
+b { color: #ffda74; }
+button { background: #203457; color: white; border: 1px solid #3e5374; font: inherit; padding: 6px 10px; border-radius: 6px; }
+button:active { background: #476792; }
+input { accent-color: #ffd267; width: 88px; }
+nav { display: none; touch-action: none; user-select: none; }
+nav button { flex: 1; padding: 12px 1px; touch-action: none; }
+nav button:last-child { flex: 1.8; color: #ffda74; }
+@media (any-pointer: coarse), (max-width: 740px) {
+  nav { display: flex; gap: 4px; }
+  #help span { display: none; }
+  #help { justify-content: center; }
+  main { width: min(98vw, calc((100dvh - 112px) * 1.875)); }
 }

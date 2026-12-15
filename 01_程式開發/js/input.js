@@ -9,27 +9,74 @@ const Input = {
     'w': 'jump', 'arrowup': 'jump', ' ': 'jump',
     'j': 'fire',  // J＝技能（火球／冰球）
     's': 'down', 'arrowdown': 'down',
+    'p': 'pause', 'm': 'mute', 'enter': 'accept',
     'escape': 'menu'  // ESC＝回主選單
   },
 
-  init() {
-    window.addEventListener('keydown', (e) => {
-      const action = this.ACTIONS[e.key.toLowerCase()];
-      if (!action) return;
-      e.preventDefault();
-      if (!this.down[action]) {
-        // 剛按下：記錄緩衝時間（給跳躍／技能判定用）
-        this.buffer[action] = CONFIG.PLAYER.JUMP_BUFFER;
-      }
+  sources: new Map(),
+
+  set(source, action, pressed) {
+    if (pressed) {
+      if (!this.down[action]) this.buffer[action] = CONFIG.PLAYER.JUMP_BUFFER;
+      this.sources.set(source, action);
       this.down[action] = true;
+    } else if (this.sources.delete(source)) {
+      this.down[action] = [...this.sources.values()].includes(action);
+    }
+  },
+
+  init() {
+    for (const type of ['keydown', 'keyup']) {
+      window.addEventListener(type, e => {
+        const key = e.key.toLowerCase();
+        const action = this.ACTIONS[key];
+        if (!action) return;
+        if (type === 'keydown' && (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT')) return;
+        e.preventDefault();
+        if (!e.repeat) this.set(key, action, type === 'keydown');
+      });
+    }
+    for (const button of document.querySelectorAll('[data-action]')) {
+      const action = button.dataset.action;
+      button.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        button.setPointerCapture(e.pointerId);
+        this.set(e.pointerId, action, true);
+      });
+      button.addEventListener('lostpointercapture', e => this.set(e.pointerId, action, false));
+    }
+    window.addEventListener('blur', () => {
+      this.sources.clear();
+      this.down = {};
+      this.buffer = {};
+      GAME.pause();
     });
-    window.addEventListener('keyup', (e) => {
-      const action = this.ACTIONS[e.key.toLowerCase()];
-      if (!action) return;
-      this.down[action] = false;
-    });
-    // 視窗失焦時清空按鍵，避免按鍵卡住
-    window.addEventListener('blur', () => { this.down = {}; });
+  },
+
+  pollPad() {
+    let pad;
+    try {
+      pad = navigator.getGamepads?.()?.[0];
+    } catch {
+      // 部分內嵌預覽禁止讀取手把，保留鍵盤與觸控。
+      this.pollPad = () => {};
+    }
+    if (!pad && !this.connected) return;
+    this.connected = !!pad;
+    const held = i => !!pad?.buttons[i]?.pressed;
+    const axis = i => pad?.axes[i] || 0;
+    const controls = {
+      left: held(14) || axis(0) < -0.45, right: held(15) || axis(0) > 0.45,
+      down: held(13) || axis(1) > 0.45, jump: held(0), fire: held(2),
+      menu: held(1), pause: held(9)
+    };
+    for (const [action, value] of Object.entries(controls)) this.set('pad-' + action, action, value);
+  },
+
+  confirm() {
+    const result = this.consumeJump() || this.consumeFire() || this.consume('accept');
+    if (result) this.buffer = {};
+    return result;
   },
 
   isDown(action) {
@@ -64,6 +111,7 @@ const Input = {
   },
 
   update(dt) {
+    this.pollPad();
     for (const key in this.buffer) {
       if (this.buffer[key] > 0) this.buffer[key] -= dt;
     }

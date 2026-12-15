@@ -2,9 +2,35 @@
 const SOUND = {
   sounds: {},
   bgm: null,
-  loaded: 0,
-  total: 0,
-  ready: false,
+  effects: new Set(),
+
+  controls() {
+    this.slider = document.getElementById('volume');
+    this.button = document.getElementById('mute');
+    this.slider.value = SAVE.data.volume;
+    this.slider.addEventListener('input', () => {
+      SAVE.data.volume = Number(this.slider.value);
+      SAVE.data.muted = false;
+      this.sync();
+      SAVE.save();
+    });
+    this.slider.addEventListener('change', () => this.slider.blur());
+    this.button.addEventListener('click', () => this.toggleMute());
+    this.sync();
+  },
+
+  toggleMute() {
+    SAVE.data.muted = !SAVE.data.muted;
+    this.sync();
+    SAVE.save();
+  },
+
+  sync() {
+    const gain = SAVE.data.muted ? 0 : SAVE.data.volume;
+    this.button.textContent = SAVE.data.muted ? '開啟聲音' : '靜音 M';
+    if (this.bgm) this.bgm.volume = 0.32 * gain;
+    for (const audio of this.effects) audio.volume = gain;
+  },
 
   paths: {
     jump:     'assets/音效/jump.wav',
@@ -12,76 +38,50 @@ const SOUND = {
     stomp:    'assets/音效/stomp.wav',
     powerup:  'assets/音效/powerup.wav',
     gameover: 'assets/音效/gameover.wav',
-    bgm:      'assets/音效/bgm_main.wav'
+    bgm:      'assets/音效/bgm_main.wav',
+    finale:   'assets/音效/finale.wav'
   },
 
-  load(callback) {
-    const keys = Object.keys(this.paths);
-    this.total = keys.length;
-    this.loaded = 0;
-
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const audio = new Audio();
-      audio.src = this.paths[key];
-      audio.load();
-
-      audio.addEventListener('canplaythrough', () => {
-        this.loaded++;
-        if (this.loaded >= this.total) {
-          this.ready = true;
-          if (callback) callback();
-        }
-      });
-
-      audio.addEventListener('error', () => {
-        console.warn('音效載入失敗:', key, this.paths[key]);
-        this.loaded++;
-        if (this.loaded >= this.total) {
-          this.ready = true;
-          if (callback) callback();
-        }
-      });
-
-      this.sounds[key] = audio;
+  load() {
+    for (const [key, path] of Object.entries(this.paths)) {
+      this.sounds[key] = new Audio(path);
     }
   },
 
-  // 播放音效（可重疊）
   play(name) {
-    const audio = this.sounds[name];
-    if (!audio) return;
-
-    // Clone for overlapping playback
-    const clone = audio.cloneNode();
-    clone.volume = audio.volume;
-    clone.play().catch(err => {
-      // 某些瀏覽器需要使用者互動才能播放
-      console.debug('音效播放失敗:', err);
-    });
+    if (!this.sounds[name] || SAVE.data.muted || !SAVE.data.volume) return;
+    const audio = this.sounds[name].cloneNode();
+    audio.volume = SAVE.data.volume;
+    this.effects.add(audio);
+    const release = () => this.effects.delete(audio);
+    audio.addEventListener('ended', release, { once: true });
+    audio.play().catch(release);
   },
 
-  // 播放 BGM（循環）
   playBGM() {
-    if (this.bgm) {
-      this.bgm.pause();
-      this.bgm.currentTime = 0;
-    }
-    this.bgm = this.sounds['bgm'];
-    if (this.bgm) {
-      this.bgm.loop = true;
-      this.bgm.volume = 0.3;
-      this.bgm.play().catch(err => {
-        console.debug('BGM 播放失敗（需要使用者互動）:', err);
-      });
-    }
+    this.bgm = this.sounds[this.track || 'bgm'];
+    this.bgm.loop = true;
+    this.sync();
+    this.resumeMusic();
   },
 
-  // 停止 BGM
-  stopBGM() {
-    if (this.bgm) {
+  // 關卡後半段切換到衝刺曲，回頭探索時切回原曲。
+  zone(level, late) {
+    this.track = late ? 'finale' : 'bgm';
+    if (!this.bgm) return;
+    if (this.bgm !== this.sounds[this.track]) {
       this.bgm.pause();
-      this.bgm.currentTime = 0;
+      this.playBGM();
     }
+    const pace = [1, 0.94, 0.88, 1.04, 1.1][level];
+    if (this.bgm.playbackRate !== pace) this.bgm.playbackRate = pace;
+  },
+
+  pauseMusic() {
+    this.bgm?.pause();
+  },
+
+  resumeMusic() {
+    if (this.bgm && GAME.state !== 'paused') this.bgm.play().catch(() => {});
   }
 };

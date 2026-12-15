@@ -2,36 +2,47 @@
 const SAVE = {
   KEY: 'mario_save_v1',
 
-  data: {
-    coins: 0,                    // 累計金幣（吃金幣獲得，商店消費）
-    unlocked: 1,                 // 已解鎖的最高關卡編號（1~5）
-    owned: { mushroom: false, fire: false, ice: false },  // 商店已購買的道具（長大菇／火焰花／冰凍花）
-    equipped: 'small'            // 進關時攜帶的能力：'small' | 'mushroom' | 'fire' | 'ice'
+  persistent: true,
+  defaults() {
+    return {
+      coins: 0, unlocked: 1, best: 0, finished: false, volume: 0.6, muted: false,
+      owned: { mushroom: false, fire: false, ice: false, life: false, star: false, clock: false },
+      equipped: 'small'
+    };
   },
 
   load() {
+    const data = this.data = this.defaults();
     try {
-      const raw = localStorage.getItem(this.KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (typeof saved.coins === 'number') this.data.coins = saved.coins;
-      if (typeof saved.unlocked === 'number') this.data.unlocked = Math.max(1, Math.min(5, saved.unlocked));
-      if (saved.owned) {
-        this.data.owned.mushroom = !!saved.owned.mushroom;
-        this.data.owned.fire = !!saved.owned.fire;
-        this.data.owned.ice = !!saved.owned.ice;
+      const saved = JSON.parse(localStorage.getItem(this.KEY));
+      if (!saved) return;
+      for (const key of ['coins', 'best', 'unlocked']) {
+        if (Number.isSafeInteger(saved[key]) && saved[key] >= 0) data[key] = saved[key];
       }
-      if (['small', 'mushroom', 'fire', 'ice'].includes(saved.equipped)) this.data.equipped = saved.equipped;
-    } catch (e) {
-      console.warn('存檔讀取失敗:', e);
+      data.unlocked = Math.max(1, Math.min(LEVELS.length, data.unlocked));
+      data.finished = data.unlocked === LEVELS.length && saved.finished === true;
+      data.muted = saved.muted === true;
+      if (Number.isFinite(saved.volume)) data.volume = Math.max(0, Math.min(1, saved.volume));
+      for (const key of Object.keys(data.owned)) data.owned[key] = saved.owned?.[key] === true;
+      if (typeof saved.equipped === 'string' && data.owned[saved.equipped] === true) data.equipped = saved.equipped;
+    } catch {
+      this.persistent = false;
+    }
+  },
+
+  record(score) {
+    if (score > this.data.best) {
+      this.data.best = score;
+      this.save();
     }
   },
 
   save() {
     try {
       localStorage.setItem(this.KEY, JSON.stringify(this.data));
+      this.persistent = true;
     } catch (e) {
-      console.warn('存檔寫入失敗:', e);
+      this.persistent = false;
     }
   },
 
@@ -41,27 +52,19 @@ const SAVE = {
     this.save();
   },
 
-  // 花金幣：餘額不足回傳 false
-  spendCoins(n) {
-    if (this.data.coins < n) return false;
-    this.data.coins -= n;
-    this.save();
-    return true;
-  },
-
-  // 過關：解鎖下一關（最多 5）
   unlockLevel(levelNumber) {
-    if (levelNumber >= this.data.unlocked && levelNumber < 5) {
-      this.data.unlocked = levelNumber + 1;
-    }
+    if (levelNumber === this.data.unlocked && levelNumber < LEVELS.length) this.data.unlocked++;
+    if (levelNumber === LEVELS.length) this.data.finished = true;
     this.save();
   },
 
-  // 購買商店道具（火焰花／冰凍花），成功回傳 true
+  // 購買與裝備一次寫入，避免中途只扣款。
   buy(kind, price) {
-    if (this.data.owned[kind]) return false;
-    if (!this.spendCoins(price)) return false;
+    if (this.data.owned[kind] !== false || !Number.isSafeInteger(price) ||
+        price <= 0 || this.data.coins < price) return false;
+    this.data.coins -= price;
     this.data.owned[kind] = true;
+    this.data.equipped = kind;
     this.save();
     return true;
   },
