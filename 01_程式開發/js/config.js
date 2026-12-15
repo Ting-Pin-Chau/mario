@@ -8,10 +8,10 @@ const CONFIG = {
   PLAYER: {
     WIDTH: 26,
     HEIGHT: 44,
-    SPEED: 230,          // 地面移動速度
-    ACCEL: 1800,         // 加速率
-    AIR_ACCEL: 1200,     // 空中加速率
-    FRICTION: 2200,      // 摩擦力（放開按鍵減速）
+    SPEED: 180,          // 地面移動速度（下調讓操作更穩定）
+    ACCEL: 1400,         // 加速率
+    AIR_ACCEL: 900,      // 空中加速率
+    FRICTION: 1800,      // 摩擦力（放開按鍵減速）
     JUMP_VELOCITY: 660,  // 跳躍初速（可跳約 4.5 格高）
     WALL_SLIDE_MAX: 90,  // 蹬牆緩降的最大速度
     WALL_JUMP_X: 280,    // 蹬牆跳的水平速度

@@ -123,7 +123,7 @@ const LEVEL = {
           case 'n': cells.push({ type: 'pipe' }); break;
           case 'o':
             cells.push({ type: 'empty' });
-            this.coins.push({ x: x + 8, y: y + 8, w: 16, h: 16, taken: false });
+            this.coins.push({ x: x + 4, y: y + 4, w: 24, h: 24, taken: false });
             break;
           case 'P':
             cells.push({ type: 'empty' });
@@ -183,7 +183,8 @@ const LEVEL = {
   isSolid(col, row) {
     const t = this.tileAt(col, row);
     return t.type === 'solid' || t.type === 'question' || t.type === 'used' ||
-           t.type === 'fireBlock' || t.type === 'iceBlock' || t.type === 'pipe';
+           t.type === 'fireBlock' || t.type === 'iceBlock' || t.type === 'pipe' ||
+           t.type === 'bumping';
   },
 
   // 頂特殊塊：回傳 baseTile，沒頂到則回傳 null

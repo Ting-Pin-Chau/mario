@@ -111,6 +111,11 @@ class Player {
       this.vy = -200;
     }
 
+    // 跳躍音效
+    if (input.buffer.jump > 0 && this.onGround) {
+      SOUND.play('jump');
+    }
+
     // --- 重力與快速落下 ---
     let g = CONFIG.GRAVITY;
     if (input.isDown('down') && !this.onGround) g = CONFIG.FAST_FALL;
@@ -181,22 +186,61 @@ class Player {
     // 無敵時閃爍
     if (this.invincible > 0 && Math.floor(this.invincible * 10) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
-    // 身體（依能力變色：小瑪利紅、火焰花橘紅、冰凍花冰藍）
-    let body = '#e52521';
-    if (this.power === 'fire') body = '#ff7a1a';
-    if (this.power === 'ice') body = '#59c2e8';
-    ctx.fillStyle = body;
-    ctx.fillRect(x + 2, y + 10, this.w - 4, this.h - 10);
-    // 帽子
-    ctx.fillStyle = body;
-    ctx.fillRect(x, y, this.w, 10);
-    // 臉
-    ctx.fillStyle = '#ffccaa';
-    ctx.fillRect(x + 4, y + 10, this.w - 8, 12);
-    // 眼睛
-    ctx.fillStyle = '#000';
-    const eyeX = this.facing === 1 ? x + this.w - 10 : x + 6;
-    ctx.fillRect(eyeX, y + 12, 4, 6);
+
+    // 選擇精靈圖
+    let imgName = 'marioStand';
+    if (!this.onGround) {
+      imgName = 'marioJump';
+    } else if (Math.abs(this.vx) > 20) {
+      // 跑步動畫：3 幀循環
+      const frame = Math.floor(performance.now() / 100) % 3;
+      imgName = ['marioRun1', 'marioRun2', 'marioRun3'][frame];
+    }
+
+    const img = ASSETS.get(imgName);
+    if (img) {
+      // 繪製精靈圖（縮放至角色大小）
+      ctx.save();
+      if (this.facing === -1) {
+        // 向左：翻轉
+        ctx.translate(x + this.w, y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0, this.w, this.h);
+      } else {
+        ctx.drawImage(img, x, y, this.w, this.h);
+      }
+      ctx.restore();
+
+      // 能力色調疊加（火焰花＝橘紅光暈、冰凍花＝冰藍光暈）
+      if (this.power === 'fire') {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = '#ff7a1a';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.restore();
+      } else if (this.power === 'ice') {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = '#59c2e8';
+        ctx.fillRect(x, y, this.w, this.h);
+        ctx.restore();
+      }
+    } else {
+      // 備用：佔位圖形（依能力變色）
+      let body = '#e52521';
+      if (this.power === 'fire') body = '#ff7a1a';
+      if (this.power === 'ice') body = '#59c2e8';
+      ctx.fillStyle = body;
+      ctx.fillRect(x + 2, y + 10, this.w - 4, this.h - 10);
+      ctx.fillStyle = body;
+      ctx.fillRect(x, y, this.w, 10);
+      ctx.fillStyle = '#ffccaa';
+      ctx.fillRect(x + 4, y + 10, this.w - 8, 12);
+      ctx.fillStyle = '#000';
+      const eyeX = this.facing === 1 ? x + this.w - 10 : x + 6;
+      ctx.fillRect(eyeX, y + 12, 4, 6);
+    }
+
     // 蹬牆狀態提示（半透明藍色光暈）
     if (this.wallSliding) {
       ctx.fillStyle = 'rgba(100, 180, 255, 0.5)';
