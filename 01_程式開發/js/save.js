@@ -5,8 +5,8 @@ const SAVE = {
   data: {
     coins: 0,                    // 累計金幣（吃金幣獲得，商店消費）
     unlocked: 1,                 // 已解鎖的最高關卡編號（1~5）
-    owned: { mushroom: false, fire: false, ice: false },  // 商店已購買的道具（長大菇／火焰花／冰凍花）
-    equipped: 'small'            // 進關時攜帶的能力：'small' | 'mushroom' | 'fire' | 'ice'
+    owned: { mushroom: false, fire: false, ice: false, penguin: false, fly: false, star: false },  // 商店已購買的道具（長大菇／火焰花／冰凍花／企鵝／飛行帽／星星）
+    equipped: 'small'            // 進關時攜帶的能力：'small' | 'mushroom' | 'fire' | 'ice' | 'penguin' | 'fly' | 'star'
   },
 
   load() {
@@ -17,11 +17,13 @@ const SAVE = {
       if (typeof saved.coins === 'number') this.data.coins = saved.coins;
       if (typeof saved.unlocked === 'number') this.data.unlocked = Math.max(1, Math.min(5, saved.unlocked));
       if (saved.owned) {
-        this.data.owned.mushroom = !!saved.owned.mushroom;
-        this.data.owned.fire = !!saved.owned.fire;
-        this.data.owned.ice = !!saved.owned.ice;
+        for (const k of ['mushroom', 'fire', 'ice', 'penguin', 'fly', 'star']) {
+          this.data.owned[k] = !!saved.owned[k];
+        }
       }
-      if (['small', 'mushroom', 'fire', 'ice'].includes(saved.equipped)) this.data.equipped = saved.equipped;
+      if (['small', 'mushroom', 'fire', 'ice', 'penguin', 'fly', 'star'].includes(saved.equipped)) {
+        this.data.equipped = saved.equipped;
+      }
     } catch (e) {
       console.warn('存檔讀取失敗:', e);
     }

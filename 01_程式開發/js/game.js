@@ -1,3 +1,35 @@
+// 主題配色：每關地塊／磚塊的色調（theme 1 草原＝原始棕／綠，不做色調）
+// tint：疊加在 ground／brick 圖片上的色調（半透明覆蓋）；fallback：圖片載入失敗時的程序繪製色
+const THEMES = {
+  1: { tint: null,                            fallback: '#c84c0c', fallbackTop: '#e07840' }, // 草原：棕／綠
+  2: { tint: '#e8c170', alpha: 0.55,          fallback: '#d9b36a', fallbackTop: '#e8cd8f' }, // 沙漠：砂黃
+  3: { tint: '#dcefff', alpha: 0.60,          fallback: '#cfe8f7', fallbackTop: '#e8f6ff' }, // 雪地：白／藍
+  4: { tint: '#e6f2ff', alpha: 0.50,          fallback: '#dceafa', fallbackTop: '#f2faff' }, // 空中：淡白／藍
+  5: { tint: '#5a5a72', alpha: 0.60,          fallback: '#4a4a5e', fallbackTop: '#6a6a80' }  // 城堡：深灰／紫
+};
+
+// 色調圖片快取：把 ground／brick 圖預先調色成各主題版本（離線 canvas，只生成一次）
+const TINT_CACHE = {};
+function getTintedImg(name, theme) {
+  const t = THEMES[theme];
+  if (!t || !t.tint) return ASSETS.get(name); // 草原：直接用原圖
+  const key = name + '|' + theme;
+  if (TINT_CACHE[key]) return TINT_CACHE[key];
+  const img = ASSETS.get(name);
+  if (!img) return null;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const cx = c.getContext('2d');
+  cx.drawImage(img, 0, 0);
+  cx.globalCompositeOperation = 'source-atop'; // 只染圖內不透明像素
+  cx.globalAlpha = t.alpha;
+  cx.fillStyle = t.tint;
+  cx.fillRect(0, 0, c.width, c.height);
+  TINT_CACHE[key] = c;
+  return c;
+}
+
 // 主遊戲：迴圈、攝影機、碰撞判定、計分與生命系統、UI、主選單（關卡選擇＋商店）、水管傳送
 const GAME = {
   canvas: null,
@@ -13,8 +45,14 @@ const GAME = {
   time: CONFIG.LEVEL_TIME,
   camX: 0,
   floatTexts: [], // 得分提示浮字
-  bumpAnims: [],  // 問號塊頂起動畫
+  bumpAnims: [],  // 問號塊／磚塊頂起動畫
   popItems: [],   // 冒出的道具（金幣/蘑菇）
+  debris: [],     // 磚塊碎裂碎片粒子
+  castleParticles: [],     // 城堡關：餘燼／灰燼環境粒子
+  fxTime: 0,               // 城堡關：火焰搖曳／脈動計時
+  castleTorches: [],       // 城堡關：弔掛火把位置（延遲計算）
+  castleParticleTimer: 0,  // 城堡關：粒子生成計時器
+  pipeCooldown: 0,// 水管傳送冷卻（避免傳送後立刻重複觸發）
   flagTopBonusGiven: false,  // 旗桿頂部加命只給一次
   currentLevel: 0,            // 目前關卡編號（0~4）
   transitionTimer: 0,         // 水管傳送計時
@@ -98,6 +136,12 @@ const GAME = {
     this.flowers = [];
     this.time = CONFIG.LEVEL_TIME;
     this.floatTexts = [];
+    this.debris = [];
+    this.castleParticles = [];
+    this.fxTime = 0;
+    this.castleTorches = [];
+    this.castleParticleTimer = 0;
+    this.pipeCooldown = 0;
     this.flagTopBonusGiven = false;
   },
 
@@ -167,6 +211,10 @@ const GAME = {
       this.loseLife();
       return;
     }
+    this.pipeCooldown = Math.max(0, this.pipeCooldown - dt);
+
+    // 城堡關：環境粒子（餘燼／灰燼）＋火焰搖曳計時
+    if (this.isCastleLevel()) this.updateCastleFx(dt);
 
     this.player.update(dt, Input);
 
@@ -177,9 +225,11 @@ const GAME = {
       return;
     }
 
-    // 空白鍵＝技能
+    // 空白鍵＝技能（飛行帽＝起飛；其他＝發射彈幕）
     if (Input.consumeFire()) {
-      if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
+      if (this.player.power === 'fly') {
+        this.player.flyTakeoff();
+      } else if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
         const p = this.player.tryFire();
         if (p) this.projectiles.push(p);
       }
@@ -210,6 +260,7 @@ const GAME = {
     this.updateFloatTexts(dt);
     this.updateBumpAnims(dt);
     this.updatePopItems(dt);
+    this.updateDebris(dt);
   },
 
   // 火球／冰球：移動、彈跳、命中敵人
@@ -247,9 +298,18 @@ const GAME = {
       if (f.taken) continue;
       if (this.overlaps(this.player, f)) {
         f.taken = true;
-        this.player.getFlower(f.kind);
-        this.score += CONFIG.FLOWER.SCORE;
-        this.addFloatText((f.kind === 'fire' ? '火焰花! ' : '冰凍花! ') + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
+        if (f.kind === 'penguin' || f.kind === 'fly' || f.kind === 'star') {
+          // 特殊道具（企鵝／飛行帽／星星）：企鵝／飛行帽＝變身＋變大；星星＝獨立計時
+          this.player.getSpecial(f.kind);
+          this.score += CONFIG.FLOWER.SCORE;
+          const label = f.kind === 'penguin' ? '企鵝!' : f.kind === 'fly' ? '飛行帽!' : '無敵星星!';
+          this.addFloatText(label + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
+        } else {
+          this.player.getFlower(f.kind);
+          this.score += CONFIG.FLOWER.SCORE;
+          this.addFloatText((f.kind === 'fire' ? '火焰花! ' : '冰凍花! ') + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
+        }
+        SOUND.play('powerup');
       }
     }
     this.flowers = this.flowers.filter(f => !f.taken);
@@ -285,6 +345,24 @@ const GAME = {
 
       const stomping = p.vy > 0 && (p.y + p.h) < e.y + e.h * 0.6;
 
+      // 無敵星星：任何接觸直接撞飛（獨立於形態）
+      if (p.starTimer > 0) {
+        this.killByPower(e, CONFIG.STAR.KILL_SCORE, '星星撞飛!');
+        continue;
+      }
+
+      // 企鵝滑行中：接觸直接撞飛
+      if (p.sliding) {
+        this.killByPower(e, CONFIG.PENGUIN.SLIDE_KILL_SCORE, '滑行撞飛!');
+        continue;
+      }
+
+      // 飛行帽：上升中身體接觸直接撞飛（滑翔踩、側面接觸仍走一般規則）
+      if (p.power === 'fly' && p.vy < 0) {
+        this.killByPower(e, CONFIG.FLY.KILL_SCORE, '飛行撞飛!');
+        continue;
+      }
+
       // 冰凍敵人：踩上去碎冰
       if (e.frozen && stomping) {
         this.score += e.stomped();
@@ -308,6 +386,14 @@ const GAME = {
         if (e.isHarmful() && this.playerDamaged()) return;
       }
     }
+  },
+
+  // 能力撞飛（星星／企鵝滑行／飛行帽上升）：敵人直接消失並計分
+  killByPower(e, score, label) {
+    e.alive = false;
+    e.squishTimer = 0;
+    this.score += score;
+    this.addFloatText(label + '+' + score, e.x, e.y);
   },
 
   // 受傷處理（梯度）：變身（火焰／冰凍）→失去變身變回大人；大人→縮成小人；小人→失去生命
@@ -394,6 +480,62 @@ const GAME = {
     this.addFloatText(kind === 'fire' ? '火焰花!' : '冰凍花!', col * W, row * W - 40);
   },
 
+  // 頂／撞磚塊：大形態或飛行帽 → 撞碎（＋50 分＋碎片粒子）；小形態 → 只晃動不碎
+  onBrickBump(col, row, canBreak) {
+    const W = CONFIG.TILE;
+    const cell = LEVEL.tileAt(col, row);
+    if (cell.type !== 'brick') return;
+    if (canBreak) {
+      cell.type = 'empty'; // 撞碎：移除地塊
+      this.score += CONFIG.BRICK.BREAK_SCORE;
+      this.addFloatText('+' + CONFIG.BRICK.BREAK_SCORE, col * W + W / 2, row * W);
+      this.spawnDebris(col, row);
+    } else {
+      // 小形態：只晃動（重用頂起動畫，結束後保留brick類型）
+      cell.type = 'bumping';
+      this.bumpAnims.push({ col, row, timer: 0, revert: 'brick' });
+    }
+  },
+
+  // 磚塊碎裂：八方向碎片粒子（純視覺，無音效）
+  spawnDebris(col, row) {
+    const W = CONFIG.TILE;
+    const cx = col * W + W / 2;
+    const cy = row * W + W / 2;
+    for (let i = 0; i < 8; i++) {
+      const ang = (Math.PI * 2 * i) / 8 + Math.random() * 0.6;
+      const spd = 120 + Math.random() * 140;
+      this.debris.push({
+        x: cx, y: cy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 130, // 向上噴
+        size: 4 + Math.random() * 5,
+        life: 0.6
+      });
+    }
+  },
+
+  updateDebris(dt) {
+    for (const d of this.debris) {
+      d.life -= dt;
+      d.vy += 900 * dt; // 重力
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+    }
+    this.debris = this.debris.filter(d => d.life > 0);
+  },
+
+  // 繪製磚塊碎片粒子（隨生命淡出）
+  renderDebris(ctx) {
+    for (const d of this.debris) {
+      const alpha = Math.max(0, d.life / 0.6);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#b5651d';
+      ctx.fillRect(d.x - d.size / 2 - this.camX, d.y - d.size / 2, d.size, d.size);
+      ctx.globalAlpha = 1;
+    }
+  },
+
   // 旗桿碰撞：頂部加命 + 過關
   flagCollision() {
     if (!LEVEL.flag) return;
@@ -417,9 +559,10 @@ const GAME = {
     }
   },
 
-  // 水管傳送判定：玩家站在水管上 → 傳送到目標關卡
+  // 水管傳送判定：玩家站在水管上 → 關內高度調整（同關卡傳送到前方較低處）
+  // 或傳送到目標關卡（targetLevel）
   checkPipe() {
-    if (!this.player.onGround) return;
+    if (!this.player.onGround || this.pipeCooldown > 0) return;
     const p = this.player;
     const footY = p.y + p.h;
     const footRow = Math.floor((footY + 1) / CONFIG.TILE);
@@ -431,9 +574,23 @@ const GAME = {
 
     // 查找水管資料
     const pipe = LEVEL.getPipeAt(footCol, footRow);
-    if (!pipe || pipe.targetLevel === undefined) return;
+    if (!pipe) return;
 
-    // 觸發水管傳送（只傳送到目標關卡，不切換主題）
+    // 關內傳送（高度調整）：同一關卡、前方較低位置（非捷徑、不改關卡）
+    if (pipe.targetLevel === undefined && pipe.targetCol !== undefined) {
+      const W = CONFIG.TILE;
+      p.x = pipe.targetCol * W + (W - p.w) / 2;
+      p.y = pipe.targetRow * W - p.h - 0.01;
+      p.vx = 0;
+      p.vy = 0;
+      p.sliding = false;
+      this.pipeCooldown = 0.6; // 冷卻：避免落點又是水管時重複觸發
+      this.addFloatText('水管傳送!', p.x, p.y - 16);
+      return;
+    }
+
+    // 跨關卡傳送
+    if (pipe.targetLevel === undefined) return;
     this.startTransition(pipe.targetLevel);
   },
 
@@ -515,15 +672,15 @@ const GAME = {
     this.menuMsgTimer = 0;
   },
 
-  // 商店 6 個格子：長大菇、火、冰＋3 個待定（？？？鎖定，預示 20 金幣）
+  // 商店 6 個格子：長大菇、火、冰、企鵝、飛行帽、無敵星星
   getShopItems() {
     return [
       { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身', price: CONFIG.SHOP.MUSHROOM_PRICE },
       { kind: 'fire', name: '火焰花', desc: '可發射火球', price: CONFIG.SHOP.FIRE_PRICE },
       { kind: 'ice', name: '冰凍花', desc: '可發射冰球', price: CONFIG.SHOP.ICE_PRICE },
-      { kind: 'tbd1', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE },
-      { kind: 'tbd2', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE },
-      { kind: 'tbd3', name: '？？？', desc: '敬請期待', locked: true, price: CONFIG.SHOP.FUTURE_PRICE }
+      { kind: 'penguin', name: '企鵝', desc: '雪地上滑行撞飛敵人', price: CONFIG.SHOP.PENGUIN_PRICE },
+      { kind: 'fly', name: '飛行帽', desc: '空白鍵起飛、滑翔緩降', price: CONFIG.SHOP.FLY_PRICE },
+      { kind: 'star', name: '無敵星星', desc: '進關即帶 5 秒無敵', price: CONFIG.SHOP.STAR_PRICE }
     ];
   },
 
@@ -594,10 +751,11 @@ const GAME = {
       SOUND.play('powerup');
       return;
     }
-    // 防呆：目前裝備著火焰花／冰凍花時，購買任何新道具都先再次確認
+    // 防呆：目前裝備著任何變身／技能道具時，購買新道具都先再次確認
     // （避免按錯把已裝備的技能替換掉；金幣不足則直接提示，不繞路）
     const eq = SAVE.data.equipped;
-    if ((eq === 'fire' || eq === 'ice') && SAVE.data.coins >= item.price) {
+    const POWER_KINDS = ['fire', 'ice', 'penguin', 'fly', 'star'];
+    if (POWER_KINDS.includes(eq) && SAVE.data.coins >= item.price) {
       this.shopConfirm = { item: item, choice: 1 }; // 預設停在「取消」，防誤買
       return;
     }
@@ -616,13 +774,16 @@ const GAME = {
     }
   },
 
-  // 套用在商店裝備的能力：長大菇＝大人身；火焰花／冰凍花＝變身＋技能
+  // 套用在商店裝備的能力：長大菇＝大人身；火焰花／冰凍花／企鵝／飛行帽＝變身＋技能；
+  // 星星＝獨立計時（進關即啟動 5 秒無敵，不影響形態）
   applyEquipped(p) {
     const eq = SAVE.data.equipped;
     if (eq === 'mushroom') {
       p.grow();
     } else if (eq === 'fire' || eq === 'ice') {
       p.getFlower(eq);
+    } else if (eq === 'penguin' || eq === 'fly' || eq === 'star') {
+      p.getSpecial(eq);
     }
   },
 
@@ -678,14 +839,15 @@ const GAME = {
     this.floatTexts = this.floatTexts.filter(t => t.life > 0);
   },
 
-  // 問號塊頂起動畫：0.15 秒上升，0.15 秒下降
+  // 頂起動畫：0.15 秒上升，0.15 秒下降；結束後依 anim.revert 恢復類型
+  // （問號塊→used；磚塊晃動→保留 brick）
   updateBumpAnims(dt) {
     for (const anim of this.bumpAnims) {
       anim.timer += dt;
       if (anim.timer >= 0.3) {
-        // 動畫結束，標記為已用
+        // 動畫結束，恢復為基礎類型
         const cell = LEVEL.tileAt(anim.col, anim.row);
-        if (cell.type === 'bumping') cell.type = 'used';
+        if (cell.type === 'bumping') cell.type = anim.revert || 'used';
       }
     }
     this.bumpAnims = this.bumpAnims.filter(a => a.timer < 0.3);
@@ -732,6 +894,8 @@ const GAME = {
     this.renderBackground(ctx);
 
     this.renderTiles(ctx);
+    // 城堡關：弔掛火把（畫在地磚之上、角色之下）
+    if (this.isCastleLevel()) this.renderCastleTorches(ctx);
     this.renderCoins(ctx);
     this.renderPopItems(ctx);
     this.renderFlag(ctx);
@@ -740,7 +904,13 @@ const GAME = {
     for (const p of this.projectiles) p.draw(ctx, this.camX);
     for (const e of this.enemies) e.draw(ctx, this.camX);
     this.player.draw(ctx, this.camX);
+    this.renderDebris(ctx);
     this.renderFloatTexts(ctx);
+    // 城堡關：暗角漸暈＋血紅脈動＋餘燼粒子（蓋在角色上、HUD 下）
+    if (this.isCastleLevel()) {
+      this.renderCastleVignette(ctx);
+      this.renderCastleParticles(ctx);
+    }
     this.renderHUD(ctx);
 
     // 水管傳送淡入淡出
@@ -795,7 +965,7 @@ const GAME = {
         ctx.fillStyle = item.locked ? '#b8b8b8' : '#fff';
       } else {
         // 商店欄：顯示目前裝備的能力
-        const eqName = { mushroom: '長大菇', fire: '火焰花', ice: '冰凍花' }[SAVE.data.equipped];
+        const eqName = { mushroom: '長大菇', fire: '火焰花', ice: '冰凍花', penguin: '企鵝', fly: '飛行帽', star: '無敵星星' }[SAVE.data.equipped];
         label = eqName ? `商店（裝備中：${eqName}）` : '商店';
         ctx.fillStyle = '#ffe14d';
       }
@@ -916,7 +1086,7 @@ const GAME = {
       ctx.lineWidth = 3;
       ctx.strokeRect(bx, by, bw, bh);
 
-      const eqName = { fire: '火焰花', ice: '冰凍花' }[SAVE.data.equipped];
+      const eqName = { fire: '火焰花', ice: '冰凍花', penguin: '企鵝', fly: '飛行帽', star: '無敵星星' }[SAVE.data.equipped];
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 20px sans-serif';
       ctx.fillText(`你已裝備${eqName}，購買「${this.shopConfirm.item.name}」會替換它！`, w / 2, by + 50);
@@ -979,12 +1149,72 @@ const GAME = {
       ctx.beginPath();
       ctx.arc(cx, cy - 4, 7, 0, Math.PI * 2);
       ctx.fill();
+    } else if (kind === 'penguin') {
+      // 企鵝：深藍身體＋白肚皮＋橘嘴
+      ctx.fillStyle = '#1e3a5f';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 14, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f0f4f8';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 5, 9, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff9f1a';
+      ctx.beginPath();
+      ctx.moveTo(cx - 4, cy - 6);
+      ctx.lineTo(cx + 4, cy - 6);
+      ctx.lineTo(cx, cy + 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.beginPath(); ctx.arc(cx - 6, cy - 10, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + 6, cy - 10, 2.5, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'fly') {
+      // 飛行帽：棕色帽＋帽檐＋風鏡
+      ctx.fillStyle = '#8b5a2b';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 4, 16, 12, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.fillRect(cx - 20, cy - 4, 40, 6); // 帽檐
+      ctx.fillStyle = '#6b4423';
+      ctx.fillRect(cx - 16, cy - 14, 32, 4); // 帽頂高光
+      ctx.fillStyle = '#cfe8ff';
+      ctx.fillRect(cx - 11, cy + 6, 22, 6); // 風鏡
+      ctx.strokeStyle = '#8b5a2b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 11, cy + 6, 22, 6);
+    } else if (kind === 'star') {
+      // 無敵星星：金色五角星
+      ctx.fillStyle = '#ffd700';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 18 : 7.5;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#b8860b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 眼睛
+      ctx.fillStyle = '#000';
+      ctx.fillRect(cx - 5, cy - 3, 3, 5);
+      ctx.fillRect(cx + 2, cy - 3, 3, 5);
     }
   },
 
   renderBackground(ctx) {
     const W = CONFIG.TILE;
     const levelW = LEVEL.width * W;
+
+    // 城堡關：深色城堡尖塔剪影取代山／雲／灌木（壓迫感）
+    if (this.isCastleLevel()) {
+      this.renderCastleBackground(ctx);
+      return;
+    }
 
     // 山（視差滾動，較慢）
     const mtImg = ASSETS.get('mountain');
@@ -1023,12 +1253,181 @@ const GAME = {
     }
   },
 
+  // ── 城堡關（L5）氛圍效果 ────────────────────────────────────────────
+  isCastleLevel() {
+    return (LEVELS[LEVEL.currentIndex] || {}).theme === 5;
+  },
+
+  // 城堡背景：兩層視差尖塔剪影＋微弱窗火（城堡深處的恐懼感）
+  renderCastleBackground(ctx) {
+    const h = this.canvas.height;
+    const layers = [
+      { parallax: 0.15, period: 1920, spacing: 340, color: '#251a33', hMin: 110, hVar: 60 },
+      { parallax: 0.35, period: 1440, spacing: 260, color: '#191024', hMin: 70,  hVar: 50 },
+    ];
+    for (const L of layers) {
+      const off = (this.camX * L.parallax) % L.period;
+      const count = Math.ceil(this.canvas.width / L.spacing) + 2;
+      for (let i = -1; i < count; i++) {
+        const sx = i * L.spacing - off;
+        if (sx < -160 || sx > this.canvas.width + 60) continue;
+        const idx = ((i % 5) + 5) % 5; // 以索引決定固定變化
+        const th = L.hMin + ((idx * 37) % 5) * (L.hVar / 5);
+        const top = h - th;
+        const tw = 84;
+        ctx.fillStyle = L.color;
+        ctx.fillRect(sx, top, tw, th);
+        // 尖塔頂
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, top);
+        ctx.lineTo(sx + tw / 2, top - 40 - (idx % 2) * 18);
+        ctx.lineTo(sx + tw + 6, top);
+        ctx.closePath();
+        ctx.fill();
+        // 城垛
+        for (let c = 0; c < 4; c++) ctx.fillRect(sx + 4 + c * 21, top - 8, 12, 8);
+        // 微弱窗火：城堡深處有火光的暗示
+        const wy = top + 24 + (idx % 3) * 18;
+        ctx.fillStyle = `rgba(255, 120, 30, ${0.10 + 0.06 * Math.sin(this.fxTime * 1.3 + idx * 2.1)})`;
+        ctx.fillRect(sx + tw / 2 - 4, wy, 8, 12);
+      }
+    }
+  },
+
+  // 環境粒子更新：餘燼（向上飄）＋灰燼（緩慢落下）
+  updateCastleFx(dt) {
+    this.fxTime += dt;
+    // 生成：約每 0.09 秒一個，上限 70
+    this.castleParticleTimer -= dt;
+    while (this.castleParticleTimer <= 0) {
+      this.castleParticleTimer += 0.09;
+      if (this.castleParticles.length >= 70) continue;
+      const isEmber = Math.random() < 0.55;
+      const levelH = LEVEL.height * CONFIG.TILE;
+      this.castleParticles.push({
+        kind: isEmber ? 'ember' : 'ash',
+        x: this.camX + Math.random() * this.canvas.width,
+        y: isEmber ? levelH - 20 - Math.random() * 90 : Math.random() * levelH * 0.75,
+        vx: (Math.random() - 0.5) * 14,
+        vy: isEmber ? -(22 + Math.random() * 34) : 12 + Math.random() * 16,
+        size: isEmber ? 1.6 + Math.random() * 1.8 : 1.2 + Math.random() * 1.4,
+        life: 0,
+        maxLife: isEmber ? 2.2 + Math.random() * 2.2 : 4 + Math.random() * 3,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+    for (const p of this.castleParticles) {
+      p.life += dt;
+      p.x += (p.vx + Math.sin(this.fxTime * 1.8 + p.seed) * (p.kind === 'ember' ? 9 : 5)) * dt;
+      p.y += p.vy * dt;
+    }
+    this.castleParticles = this.castleParticles.filter(p => p.life < p.maxLife);
+  },
+
+  // 火把位置：從天花板（最上方實心地磚）每 9 格弔掛一支（延遲計算＋快取）
+  ensureCastleTorches() {
+    if (this.castleTorches.length) return;
+    const W = CONFIG.TILE;
+    for (let col = 5; col < LEVEL.width - 3; col += 9) {
+      let ceilRow = -1;
+      for (let row = 0; row < 6; row++) {
+        const t = LEVEL.tileAt(col, row).type;
+        if (t === 'solid' || t === 'brick' || t === 'snow') { ceilRow = row; break; }
+      }
+      if (ceilRow >= 0) {
+        this.castleTorches.push({
+          x: col * W + W / 2,
+          y: (ceilRow + 1) * W,
+          phase: (col * 0.7) % (Math.PI * 2),
+        });
+      }
+    }
+  },
+
+  // 弔掛火把：鐵鏈＋搖曳火焰＋光暈（程序繪製，雙頻不規則搖曳）
+  renderCastleTorches(ctx) {
+    this.ensureCastleTorches();
+    const t = this.fxTime;
+    for (const torch of this.castleTorches) {
+      const x = torch.x - this.camX;
+      if (x < -60 || x > this.canvas.width + 60) continue;
+      const yTop = torch.y;
+      // 鐵鏈
+      ctx.strokeStyle = '#3a3a48';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, yTop);
+      ctx.lineTo(x, yTop + 12);
+      ctx.stroke();
+      // 搖曳
+      const sway = Math.sin(t * 2.1 + torch.phase) * 2;
+      const fx = x + sway, fy = yTop + 14;
+      // 閃爍強度
+      const flick = 0.72 + 0.18 * Math.sin(t * 10.7 + torch.phase * 3) + 0.10 * Math.sin(t * 23.3 + torch.phase);
+      // 光暈
+      const g = ctx.createRadialGradient(fx, fy + 4, 2, fx, fy + 4, 52 * flick);
+      g.addColorStop(0, `rgba(255, 150, 40, ${0.32 * flick})`);
+      g.addColorStop(1, 'rgba(255, 110, 20, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(fx - 56, fy - 52, 112, 112);
+      // 火把柄
+      ctx.fillStyle = '#4a3222';
+      ctx.fillRect(x - 2, yTop + 10, 5, 14);
+      // 火焰外層（橘）
+      ctx.fillStyle = `rgba(255, 110, 20, ${0.85 * flick})`;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy + 2, 6 * flick + 2, 11 * flick + 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 火焰內層（黃）
+      ctx.fillStyle = `rgba(255, 216, 90, ${0.9 * flick})`;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy + 4, 3 * flick + 1, 6 * flick + 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+
+  // 暗角漸暈＋血紅邊緣脈動：心跳式「呼吸」，製造王關壓迫感
+  renderCastleVignette(ctx) {
+    const w = this.canvas.width, h = this.canvas.height;
+    const pulse = 0.5 + 0.5 * Math.sin(this.fxTime * 1.5);
+    // 黑色暗角
+    let g = ctx.createRadialGradient(w / 2, h / 2, h * 0.32, w / 2, h / 2, h * 0.92);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(1, `rgba(4, 2, 10, ${0.60 + pulse * 0.12})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // 血紅邊緣脈動
+    g = ctx.createRadialGradient(w / 2, h / 2, h * 0.42, w / 2, h / 2, h * 0.95);
+    g.addColorStop(0, 'rgba(130, 10, 20, 0)');
+    g.addColorStop(1, `rgba(150, 12, 24, ${0.10 + pulse * 0.13})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  },
+
+  // 環境粒子繪製：餘燼亮橘隨上升淡出、灰燼灰白緩落
+  renderCastleParticles(ctx) {
+    for (const p of this.castleParticles) {
+      const x = p.x - this.camX;
+      if (x < -8 || x > this.canvas.width + 8) continue;
+      const a = Math.max(0, 1 - p.life / p.maxLife);
+      if (p.kind === 'ember') {
+        ctx.fillStyle = `rgba(255, ${110 + Math.floor(100 * a)}, 30, ${0.85 * a})`;
+        ctx.fillRect(x, p.y, p.size, p.size);
+      } else {
+        ctx.fillStyle = `rgba(170, 160, 175, ${0.38 * a})`;
+        ctx.fillRect(x, p.y, p.size, p.size);
+      }
+    }
+  },
+
   renderTiles(ctx) {
     const W = CONFIG.TILE;
     const c0 = Math.floor(this.camX / W);
     const c1 = Math.min(LEVEL.width - 1, Math.ceil((this.camX + this.canvas.width) / W));
-    const groundImg = ASSETS.get('ground');
-    const brickImg = ASSETS.get('brick');
+    const theme = (LEVELS[LEVEL.currentIndex] || {}).theme || 1;
+    const th = THEMES[theme] || THEMES[1];
+    const groundImg = getTintedImg('ground', theme);
+    const brickImg = getTintedImg('brick', theme);
     const questionImg = ASSETS.get('question');
     const usedImg = ASSETS.get('used');
 
@@ -1036,20 +1435,22 @@ const GAME = {
       for (let col = c0; col <= c1; col++) {
         const t = LEVEL.tileAt(col, row);
         let x = col * W - this.camX, y = row * W;
-        
+
         // 頂起動畫：向上偏移
+        let wobbleBrick = false;
         if (t.type === 'bumping') {
           const anim = this.bumpAnims.find(a => a.col === col && a.row === row);
           if (anim) {
             // 0~0.15 秒上升，0.15~0.3 秒下降
             const progress = anim.timer / 0.3;
-            const offset = progress < 0.5 
-              ? -12 * (progress / 0.5) 
+            const offset = progress < 0.5
+              ? -12 * (progress / 0.5)
               : -12 * (1 - (progress - 0.5) / 0.5);
             y += offset;
+            wobbleBrick = anim.revert === 'brick'; // 磚塊晃動動畫：仍畫磚塊
           }
         }
-        
+
         if (t.type === 'solid') {
           // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質
           const isGround = row >= LEVEL.height - 2;
@@ -1057,11 +1458,43 @@ const GAME = {
           if (solidImg) {
             ctx.drawImage(solidImg, x, y, W, W);
           } else {
-            ctx.fillStyle = '#c84c0c';
+            ctx.fillStyle = th.fallback;
             ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = '#e07840';
+            ctx.fillStyle = th.fallbackTop;
             ctx.fillRect(x + 2, y + 2, W - 4, 6);
           }
+        } else if (t.type === 'brick' || wobbleBrick) {
+          // 可破壞磚塊：磚塊圖＋紅色調（與浮空平台區隔，提示「可撞碎」）
+          if (brickImg) {
+            ctx.drawImage(brickImg, x, y, W, W);
+            ctx.globalAlpha = 0.30;
+            ctx.fillStyle = '#c0392b';
+            ctx.fillRect(x, y, W, W);
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.fillStyle = '#b03a2e';
+            ctx.fillRect(x, y, W, W);
+            ctx.fillStyle = '#d35445';
+            ctx.fillRect(x + 2, y + 2, W - 4, 6);
+            ctx.strokeStyle = '#7b241c';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + 1, y + 1, W - 2, W - 2);
+          }
+        } else if (t.type === 'snow') {
+          // 雪地塊：白雪＋藍影（企鵝滑行判定地塊）
+          ctx.fillStyle = '#e8f4fc';
+          ctx.fillRect(x, y, W, W);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 2, y + 2, W - 4, 8); // 頂層雪高光
+          ctx.fillStyle = '#bcd8ea';
+          ctx.fillRect(x + 2, y + W - 10, W - 4, 8); // 底部藍影
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 6, y + 14, 3, 3); // 雪花點
+          ctx.fillRect(x + 16, y + 18, 3, 3);
+          ctx.fillRect(x + 24, y + 12, 3, 3);
+          ctx.strokeStyle = '#a8c8e0';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, y + 0.5, W - 1, W - 1);
         } else if (t.type === 'question' || t.type === 'bumping') {
           // 問號塊：黃色（維持經典顏色）
           if (questionImg) {
@@ -1234,8 +1667,16 @@ const GAME = {
     // 時間
     ctx.fillText(`時間 ${Math.ceil(this.time)}`, 400, 32);
     const powerText = this.player.power === 'fire' ? '火焰花' :
-                      this.player.power === 'ice' ? '冰凍花' : '無';
+                      this.player.power === 'ice' ? '冰凍花' :
+                      this.player.power === 'penguin' ? '企鵝' :
+                      this.player.power === 'fly' ? '飛行帽' : '無';
     ctx.fillText(`技能 ${powerText}`, 540, 32);
+    // 無敵星星倒數（獨立於技能欄）
+    if (this.player.starTimer > 0) {
+      ctx.fillStyle = '#ffd700';
+      ctx.fillText(`★ ${this.player.starTimer.toFixed(1)}s`, 540, 56);
+      ctx.fillStyle = '#fff';
+    }
     ctx.textAlign = 'right';
     ctx.fillText(`第 ${this.currentLevel + 1} 關 ${LEVEL.getLevelName()}`, this.canvas.width - 20, 32);
     ctx.textAlign = 'left';

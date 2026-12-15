@@ -72,7 +72,29 @@ const CONFIG = {
     MUSHROOM_PRICE: 10,  // 長大菇價格（金幣）：裝備後進關直接是大人身
     FIRE_PRICE: 20,      // 火焰花價格（金幣）
     ICE_PRICE: 20,       // 冰凍花價格（金幣）
-    FUTURE_PRICE: 20     // 後續待定道具價格（金幣）：商店？？？格預示
+    PENGUIN_PRICE: 25,   // 企鵝價格（金幣）：雪地快速滑行＋撞殺敵人
+    FLY_PRICE: 25,       // 飛行帽價格（金幣）：空白鍵起飛、滑翔下降變慢
+    STAR_PRICE: 30       // 無敵星星價格（金幣）：進關即觸碰秒殺 5 秒
+  },
+
+  PENGUIN: {
+    SLIDE_SPEED: 260,    // 滑行速度（比走路 180 快）
+    SLIDE_KILL_SCORE: 200 // 滑行撞殺敵人得分
+  },
+
+  FLY: {
+    LIFT_VELOCITY: 520,  // 起飛（空白鍵）上升初速
+    GLIDE_FALL_MAX: 160, // 起飛後滑翔的最大下落速度（下降變慢）
+    FLY_KILL_SCORE: 200  // 飛行狀態撞殺／踩踏得分
+  },
+
+  STAR: {
+    DURATION: 5,         // 無敵星星持續時間（秒）
+    KILL_SCORE: 200      // 星星碰觸消滅敵人得分
+  },
+
+  BRICK: {
+    BREAK_SCORE: 50      // 撞碎磚塊得分
   },
 
   COIN_SCORE: 100,       // 吃金幣得分
