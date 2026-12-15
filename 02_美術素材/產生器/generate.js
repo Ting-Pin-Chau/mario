@@ -4,11 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 const { encodePNG, buildPalette, rasterize, scaleImage, hcat, vcat } = require('./png.js');
-const PALETTE_MAP = require('./palette.js');
-const mario = require('./sprites_mario.js');
-const enemies = require('./sprites_enemies.js');
-const tiles = require('./sprites_tiles.js');
-const items = require('./sprites_items.js');
+const PALETTE_MAP = require('./palette_v2.js');
+const mario = require('./sprites_mario_v2.js');
+const enemies = require('./sprites_enemies_v2.js');
+const tiles = require('./sprites_tiles_v2.js');
+const items = require('./sprites_items_v2.js');
 const ui = require('./sprites_ui.js');
 const bg = require('./sprites_bg.js');
 
