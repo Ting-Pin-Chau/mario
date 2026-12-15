@@ -83,7 +83,7 @@ const LEVEL = {
 
   isSolid(col, row) {
     const t = this.tileAt(col, row);
-    return t.type === 'solid' || t.type === 'question' || t.type === 'used';
+    return t.type === 'solid' || t.type === 'question' || t.type === 'used' || t.type === 'bumping';
   },
 
   // 頂問號塊：回傳是否真的頂到一個問號塊

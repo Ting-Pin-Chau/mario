@@ -10,6 +10,8 @@ const GAME = {
   time: CONFIG.LEVEL_TIME,
   camX: 0,
   floatTexts: [], // 得分提示浮字
+  bumpAnims: [],  // 問號塊頂起動畫
+  popItems: [],   // 冒出的道具（金幣/蘑菇）
 
   init() {
     this.canvas = document.getElementById('game');
@@ -76,12 +78,14 @@ const GAME = {
   restart() {
     this.score = 0;
     this.lives = CONFIG.START_LIVES;
-    // 重設問號塊
+    // 重設問號塊（包含 bumping 狀態）
     for (const row of LEVEL.grid) {
       for (const cell of row) {
-        if (cell.type === 'used') cell.type = 'question';
+        if (cell.type === 'used' || cell.type === 'bumping') cell.type = 'question';
       }
     }
+    this.bumpAnims = [];
+    this.popItems = [];
     this.resetLevel();
     this.state = 'playing';
   },
@@ -129,6 +133,8 @@ const GAME = {
     this.flagCollision();
     this.updateCamera();
     this.updateFloatTexts(dt);
+    this.updateBumpAnims(dt);
+    this.updatePopItems(dt);
   },
 
   // 玩家與敵人碰撞：踩上去 or 側面受傷
@@ -185,10 +191,25 @@ const GAME = {
     }
   },
 
-  // 頂問號塊：冒出金幣動畫並直接計分
+  // 頂問號塊：播放頂起動畫，冒出金幣
   onQuestionBlock(col, row) {
-    this.score += CONFIG.QUESTION_SCORE;
-    this.addFloatText('+' + CONFIG.QUESTION_SCORE, col * CONFIG.TILE, row * CONFIG.TILE - 20);
+    const W = CONFIG.TILE;
+    const cell = LEVEL.tileAt(col, row);
+    // 設為 bumping 狀態（動畫中）
+    cell.type = 'bumping';
+    
+    // 頂起動畫
+    this.bumpAnims.push({ col, row, timer: 0 });
+    
+    // 冒出金幣（向上飛）
+    this.popItems.push({
+      type: 'coin',
+      x: col * W + W / 2 - 8,
+      y: row * W - 8,
+      vy: -300, // 向上初速
+      timer: 0
+    });
+    
     SOUND.play('coin');
   },
 
@@ -237,6 +258,36 @@ const GAME = {
     this.floatTexts = this.floatTexts.filter(t => t.life > 0);
   },
 
+  // 問號塊頂起動畫：0.15 秒上升，0.15 秒下降
+  updateBumpAnims(dt) {
+    for (const anim of this.bumpAnims) {
+      anim.timer += dt;
+      if (anim.timer >= 0.3) {
+        // 動畫結束，標記為已用
+        const cell = LEVEL.tileAt(anim.col, anim.row);
+        if (cell.type === 'bumping') cell.type = 'used';
+      }
+    }
+    this.bumpAnims = this.bumpAnims.filter(a => a.timer < 0.3);
+  },
+
+  // 冒出的道具：向上飛再落下，0.5 秒後消失
+  updatePopItems(dt) {
+    for (const item of this.popItems) {
+      item.timer += dt;
+      item.vy += 800 * dt; // 重力
+      item.y += item.vy * dt;
+      if (item.timer >= 0.5) {
+        // 消失時給分
+        if (item.type === 'coin') {
+          this.score += CONFIG.QUESTION_SCORE;
+          this.addFloatText('+' + CONFIG.QUESTION_SCORE, item.x, item.y);
+        }
+      }
+    }
+    this.popItems = this.popItems.filter(i => i.timer < 0.5);
+  },
+
   render() {
     const ctx = this.ctx;
     // 天空背景（使用圖片或備用色）
@@ -253,6 +304,7 @@ const GAME = {
 
     this.renderTiles(ctx);
     this.renderCoins(ctx);
+    this.renderPopItems(ctx);
     this.renderFlag(ctx);
     for (const e of this.enemies) e.draw(ctx, this.camX);
     this.player.draw(ctx, this.camX);
@@ -315,7 +367,21 @@ const GAME = {
     for (let row = 0; row < LEVEL.height; row++) {
       for (let col = c0; col <= c1; col++) {
         const t = LEVEL.tileAt(col, row);
-        const x = col * W - this.camX, y = row * W;
+        let x = col * W - this.camX, y = row * W;
+        
+        // 頂起動畫：向上偏移
+        if (t.type === 'bumping') {
+          const anim = this.bumpAnims.find(a => a.col === col && a.row === row);
+          if (anim) {
+            // 0~0.15 秒上升，0.15~0.3 秒下降
+            const progress = anim.timer / 0.3;
+            const offset = progress < 0.5 
+              ? -12 * (progress / 0.5) 
+              : -12 * (1 - (progress - 0.5) / 0.5);
+            y += offset;
+          }
+        }
+        
         if (t.type === 'solid') {
           if (groundImg) {
             ctx.drawImage(groundImg, x, y, W, W);
@@ -325,7 +391,7 @@ const GAME = {
             ctx.fillStyle = '#e07840';
             ctx.fillRect(x + 2, y + 2, W - 4, 6);
           }
-        } else if (t.type === 'question') {
+        } else if (t.type === 'question' || t.type === 'bumping') {
           if (questionImg) {
             ctx.drawImage(questionImg, x, y, W, W);
           } else {
@@ -368,6 +434,26 @@ const GAME = {
         ctx.strokeStyle = '#b8860b';
         ctx.lineWidth = 2;
         ctx.stroke();
+      }
+    }
+  },
+
+  // 渲染冒出的道具（金幣動畫）
+  renderPopItems(ctx) {
+    const frame = Math.floor(performance.now() / 80) % 4;
+    const coinFrames = ['coin1', 'coin2', 'coin3', 'coin4'];
+    const coinImg = ASSETS.get(coinFrames[frame]);
+
+    for (const item of this.popItems) {
+      if (item.type === 'coin') {
+        if (coinImg) {
+          ctx.drawImage(coinImg, item.x - this.camX, item.y, 16, 16);
+        } else {
+          ctx.fillStyle = '#ffd700';
+          ctx.beginPath();
+          ctx.ellipse(item.x + 8 - this.camX, item.y + 8, 8, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   },
