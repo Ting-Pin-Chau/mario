@@ -1,0 +1,265 @@
+// 敵人：蘑菇怪（Goomba）、烏龜（Koopa，被踩變龜殼、可踢）
+class Enemy {
+  constructor(x, y, w, h) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+    this.vx = -CONFIG.ENEMY.WALK_SPEED; // 初始往左走
+    this.vy = 0;
+    this.alive = true;
+    this.squishTimer = 0; // 被踩後 flattening 的計時
+  }
+
+  // 通用物理：重力 + 地塊碰撞，撞牆或到邊緣就轉向
+  walkStep(dt) {
+    this.vy += CONFIG.GRAVITY * dt;
+    if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
+
+    // 水平移動（撞牆轉向）
+    this.x += this.vx * dt;
+    let hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
+    if (hits.length > 0) {
+      if (this.vx > 0) {
+        const col = Math.min(...hits.map(h => h.col));
+        this.x = col * CONFIG.TILE - this.w - 0.01;
+      } else {
+        const col = Math.max(...hits.map(h => h.col));
+        this.x = (col + 1) * CONFIG.TILE + 0.01;
+      }
+      this.vx = -this.vx;
+    }
+
+    // 垂直移動
+    this.y += this.vy * dt;
+    let grounded = false;
+    hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
+    if (hits.length > 0) {
+      if (this.vy > 0) {
+        const row = Math.max(...hits.map(h => h.row));
+        this.y = row * CONFIG.TILE - this.h - 0.01;
+        this.vy = 0;
+        grounded = true;
+      } else {
+        const row = Math.min(...hits.map(h => h.row));
+        this.y = (row + 1) * CONFIG.TILE + 0.01;
+        this.vy = 0;
+      }
+    }
+
+    // 邊緣轉向：前方沒有地塊就轉彎（避免掉出平臺）
+    if (grounded) {
+      const aheadX = this.vx > 0 ? this.x + this.w + 2 : this.x - 2;
+      const col = Math.floor(aheadX / CONFIG.TILE);
+      const row = Math.floor((this.y + this.h + 4) / CONFIG.TILE);
+      if (!LEVEL.isSolid(col, row)) this.vx = -this.vx;
+    }
+
+    // 掉出地圖底部 → 移除
+    if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
+  }
+
+  // 被踩：回傳分數
+  stomped() { return 0; }
+
+  // 是否會傷害玩家（側面接觸時）
+  isHarmful() { return this.alive && this.squishTimer <= 0; }
+
+  get dead() { return !this.alive; }
+}
+
+// 蘑菇怪：被踩就扁
+class Goomba extends Enemy {
+  constructor(x, y) {
+    super(x, y, 28, 28);
+  }
+
+  update(dt) {
+    if (this.squishTimer > 0) {
+      this.squishTimer -= dt;
+      if (this.squishTimer <= 0) this.alive = false;
+      return;
+    }
+    this.walkStep(dt);
+  }
+
+  stomped() {
+    this.squishTimer = 0.5;
+    this.h = 14; // 扁掉
+    return CONFIG.ENEMY.STOMP_SCORE;
+  }
+
+  draw(ctx, camX) {
+    const x = this.x - camX, y = this.y;
+    ctx.fillStyle = '#8b4513';
+    if (this.squishTimer > 0) {
+      ctx.fillRect(x, y + this.h - 10, this.w, 10); // 扁掉樣
+    } else {
+      ctx.fillRect(x, y, this.w, this.h);
+      // 眼睛
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(x + 4, y + 6, 7, 8);
+      ctx.fillRect(x + this.w - 11, y + 6, 7, 8);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x + 7, y + 9, 3, 4);
+      ctx.fillRect(x + this.w - 9, y + 9, 3, 4);
+    }
+  }
+}
+
+// 烏龜：被踩 → 龜殼（靜止）→ 可踢（移動）→ 殼消滅其他敵人
+class Koopa extends Enemy {
+  constructor(x, y) {
+    super(x, y, 30, 40);
+    this.state = 'walk'; // walk | shell（靜止殼）| shellMove（踢出的殼）
+  }
+
+  update(dt) {
+    if (this.squishTimer > 0) {
+      // 被龜殼撞飛：短時間後消失
+      this.squishTimer -= dt;
+      if (this.squishTimer <= 0) this.alive = false;
+      return;
+    }
+    if (this.state === 'shell') {
+      // 靜止的殼：不動，但被碰到會踢出去（邏輯在 game.js）
+      this.vy += CONFIG.GRAVITY * dt;
+      this.y += this.vy * dt;
+      const hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
+      if (hits.length > 0 && this.vy > 0) {
+        const row = Math.max(...hits.map(h => h.row));
+        this.y = row * CONFIG.TILE - this.h - 0.01;
+        this.vy = 0;
+      }
+      if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
+      return;
+    }
+
+    if (this.state === 'shellMove') {
+      // 踢出的殼：水平高速移動、撞牆反彈
+      this.vy += CONFIG.GRAVITY * dt;
+      if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
+
+      this.x += this.vx * dt;
+      const hitsX = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
+      if (hitsX.length > 0) {
+        if (this.vx > 0) {
+          const col = Math.min(...hitsX.map(h => h.col));
+          this.x = col * CONFIG.TILE - this.w - 0.01;
+        } else {
+          const col = Math.max(...hitsX.map(h => h.col));
+          this.x = (col + 1) * CONFIG.TILE + 0.01;
+        }
+        this.vx = -this.vx; // 撞牆反彈
+      }
+
+      this.y += this.vy * dt;
+      const hitsY = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
+      if (hitsY.length > 0) {
+        if (this.vy > 0) {
+          const row = Math.max(...hitsY.map(h => h.row));
+          this.y = row * CONFIG.TILE - this.h - 0.01;
+          this.vy = 0;
+        } else {
+          const row = Math.min(...hitsY.map(h => h.row));
+          this.y = (row + 1) * CONFIG.TILE + 0.01;
+          this.vy = 0;
+        }
+      }
+
+      if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
+      return;
+    }
+
+    // walk：正常行走
+    this.walkStep(dt);
+  }
+
+  stomped() {
+    if (this.state === 'walk') {
+      // 第一次被踩：變成靜止龜殼
+      this.state = 'shell';
+      this.h = 26; // 殼比較扁
+      this.y += 14;
+      return CONFIG.ENEMY.STOMP_SCORE;
+    }
+    if (this.state === 'shell') {
+      // 踩靜止的殼：直接踢出去（往玩家相反方向）
+      this.kickShell(GAME.player.x < this.x ? 1 : -1);
+      return CONFIG.ENEMY.STOMP_SCORE;
+    }
+    if (this.state === 'shellMove') {
+      // 踩移動中的殼：讓它停下來
+      this.state = 'shell';
+      this.vx = 0;
+      return CONFIG.ENEMY.STOMP_SCORE;
+    }
+    return 0;
+  }
+
+  // 踢龜殼：dir 為水平方向（1 右、-1 左）
+  kickShell(dir) {
+    this.state = 'shellMove';
+    this.vx = dir * CONFIG.ENEMY.SHELL_SPEED;
+  }
+
+  // 龜殼撞到其它敵人 → 消滅它們
+  shellHitCheck(others) {
+    if (this.state !== 'shellMove' || !this.alive) return 0;
+    let score = 0;
+    for (const other of others) {
+      if (other === this || !other.alive || other.squishTimer > 0) continue;
+      if (this.overlaps(other)) {
+        other.squishTimer = 0.5;
+        other.h = 14;
+        score += CONFIG.ENEMY.SHELL_KILL_SCORE;
+      }
+    }
+    return score;
+  }
+
+  overlaps(o) {
+    return this.x < o.x + o.w && this.x + this.w > o.x &&
+           this.y < o.y + o.h && this.y + this.h > o.y;
+  }
+
+  isHarmful() {
+    if (!this.alive) return false;
+    if (this.state === 'shell') return false;      // 靜止殼無害（碰它會踢）
+    if (this.state === 'shellMove') return true;   // 移動中的殼會傷人
+    return true;                                    // 行走中的烏龜：側面接觸會受傷（可從上面踩）
+  }
+
+  draw(ctx, camX) {
+    const x = this.x - camX, y = this.y;
+    if (this.state === 'walk') {
+      // 綠色烏龜
+      ctx.fillStyle = '#2e8b57';
+      ctx.fillRect(x, y + 10, this.w, this.h - 10);
+      // 頭
+      ctx.fillStyle = '#90ee90';
+      const headX = this.vx > 0 ? x + this.w - 14 : x;
+      ctx.fillRect(headX, y, 14, 14);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(this.vx > 0 ? headX + 8 : headX + 3, y + 4, 3, 4);
+      // 殼
+      ctx.fillStyle = '#228b22';
+      ctx.fillRect(x + 3, y + 14, this.w - 6, this.h - 18);
+    } else {
+      // 龜殼（狀態：靜止或移動）
+      ctx.fillStyle = '#228b22';
+      ctx.fillRect(x, y, this.w, this.h);
+      ctx.fillStyle = '#90ee90';
+      ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
+      // 移動中畫旋轉線表示速度感
+      if (this.state === 'shellMove') {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + this.h / 2);
+        ctx.lineTo(x + this.w - 2, y + this.h / 2);
+        ctx.stroke();
+      }
+    }
+  }
+}
