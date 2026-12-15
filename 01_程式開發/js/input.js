@@ -1,4 +1,4 @@
-// 鍵盤輸入：WASD + 方向鍵 + 空白鍵（技能）
+// 鍵盤輸入：WASD + 方向鍵 + 空白鍵（跳躍）＋ J（技能）
 const Input = {
   down: {},      // 按住的鍵
   buffer: {},    // 按鍵緩衝（計時器）
@@ -45,7 +45,7 @@ const Input = {
     return false;
   },
 
-  // 消耗技能緩衝（回傳 true 代表「玩家剛按過空白鍵」）
+  // 消耗技能緩衝（回傳 true 代表「玩家剛按過 J 鍵」）
   consumeFire() {
     if (this.buffer.fire > 0) {
       this.buffer.fire = 0;

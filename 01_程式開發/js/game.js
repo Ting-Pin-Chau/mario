@@ -177,7 +177,7 @@ const GAME = {
       return;
     }
 
-    // 空白鍵＝技能
+    // J 鍵＝技能（火球／冰球）
     if (Input.consumeFire()) {
       if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
         const p = this.player.tryFire();
