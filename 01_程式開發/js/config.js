@@ -6,8 +6,10 @@ const CONFIG = {
   FAST_FALL: 1100,     // 按 S 的快速落下速度
 
   PLAYER: {
-    WIDTH: 26,
-    HEIGHT: 44,
+    WIDTH: 26,          // 大形態寬
+    HEIGHT: 44,         // 大形態高
+    SMALL_WIDTH: 20,    // 小形態寬
+    SMALL_HEIGHT: 30,   // 小形態高
     SPEED: 180,          // 地面移動速度（下調讓操作更穩定）
     ACCEL: 1400,         // 加速率
     AIR_ACCEL: 900,      // 空中加速率
@@ -19,7 +21,7 @@ const CONFIG = {
     WALL_JUMP_LOCK: 0.18,// 蹬牆跳後短時間鎖定水平操作（讓跳躍感明顯）
     COYOTE_TIME: 0.1,    // 離地後仍可跳的寬容時間
     JUMP_BUFFER: 0.12,   // 落地前按跳的緩衝時間
-    INVINCIBLE_TIME: 1.5, // 受傷後的無敵時間
+    INVINCIBLE_TIME: 1.0, // 受傷／復活後的無敵時間（期間閃爍 3 次）
     FIRE_COOLDOWN: 0.35   // 發射火球／冰球的間隔（秒）
   },
 
@@ -59,6 +61,11 @@ const CONFIG = {
   PIPE: {
     WIDTH_TILES: 2,      // 水管寬（格）
     TRANSITION_TIME: 0.4 // 區域切換淡入淡出時間（秒）
+  },
+
+  SHOP: {
+    FIRE_PRICE: 20,      // 火焰花價格（金幣）
+    ICE_PRICE: 20        // 冰凍花價格（金幣）
   },
 
   COIN_SCORE: 100,       // 吃金幣得分

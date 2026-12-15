@@ -4,8 +4,6 @@ class Player {
     const P = CONFIG.PLAYER;
     this.x = x;
     this.y = y;
-    this.w = P.WIDTH;
-    this.h = P.HEIGHT;
     this.vx = 0;
     this.vy = 0;
     this.onGround = false;
@@ -15,15 +13,40 @@ class Player {
     this.wallSliding = false;
     this.wallJumpLock = 0;    // 蹬牆跳後鎖定水平操作的計時
     this.invincible = 0;      // 受傷後無敵計時
-    this.power = 'small';     // 'small' | 'fire' | 'ice'（吃到花朵後獲得技能）
+    this.form = 'small';      // 'small' | 'big'（小→大→變身 的形態梯度）
+    this.power = 'small';     // 'small' | 'fire' | 'ice'（吃到花朵後獲得技能＝變身）
     this.fireCooldown = 0;    // 發射火球／冰球的冷卻計時
     this.dead = false;
+    // 初始為小形態
+    this.w = P.SMALL_WIDTH;
+    this.h = P.SMALL_HEIGHT;
   }
 
-  // 吃到花朵：取得對應屬性（重複吃到不同花會切換屬性）
+  // 吃到花朵：取得對應屬性並變身成大形態（花朵＝變身＋變大）
   getFlower(kind) {
     this.power = kind;
     this.fireCooldown = 0;
+    this.grow();
+  }
+
+  // 變大：小形態→大形態（腳錨定，往上長高）；已是大形態則不變
+  grow() {
+    if (this.form === 'big') return;
+    const P = CONFIG.PLAYER;
+    this.y -= P.HEIGHT - P.SMALL_HEIGHT;
+    this.form = 'big';
+    this.w = P.WIDTH;
+    this.h = P.HEIGHT;
+  }
+
+  // 縮小：大形態→小形態（腳錨定，往下縮）；已是小形態則不變
+  shrink() {
+    if (this.form === 'small') return;
+    const P = CONFIG.PLAYER;
+    this.y += P.HEIGHT - P.SMALL_HEIGHT;
+    this.form = 'small';
+    this.w = P.SMALL_WIDTH;
+    this.h = P.SMALL_HEIGHT;
   }
 
   // 嘗試發射火球／冰球（回傳 Projectile 或 null）
@@ -87,10 +110,12 @@ class Player {
 
     // --- 跳躍判定（含土狼時間、跳躍緩衝、蹬牆跳）---
     // 注意：緩衝只在「真的能跳」時才消耗，否則落地前按跳會失效
+    // 按住跳躍鍵可連續跳：「剛按下」或「仍按著」都能觸發，落地瞬間會自動再跳
+    const jumpHeld = input.isDown('jump');
     const wantsWallJump = !this.onGround && this.wallDir !== 0 &&
                           this.vy > 0 && this.wallDir === dir;
     if (this.onGround || this.coyote > 0 || wantsWallJump) {
-      if (input.consumeJump()) {
+      if (input.consumeJump() || jumpHeld) {
         if (wantsWallJump) {
           // 蹬牆跳：往反方向彈出
           this.vy = -P.WALL_JUMP_Y;
@@ -103,17 +128,13 @@ class Player {
           this.vy = -P.JUMP_VELOCITY;
           this.coyote = 0;
         }
+        SOUND.play('jump');
       }
     }
 
-    // 放開跳躍鍵提前放開 → 縮短跳躍高度（手把感）
+    // 放開跳躍鍵提前放開 → 縮短跳躍高度（手把感；按住則維持完整跳躍並連續跳）
     if (!input.isDown('jump') && this.vy < -200) {
       this.vy = -200;
-    }
-
-    // 跳躍音效
-    if (input.buffer.jump > 0 && this.onGround) {
-      SOUND.play('jump');
     }
 
     // --- 重力與快速落下 ---
@@ -183,8 +204,9 @@ class Player {
   }
 
   draw(ctx, camX) {
-    // 無敵時閃爍
-    if (this.invincible > 0 && Math.floor(this.invincible * 10) % 2 === 0) return;
+    // 無敵時閃爍：在無敵時間（1 秒）內正好閃爍 3 次
+    if (this.invincible > 0 &&
+        Math.floor(this.invincible / CONFIG.PLAYER.INVINCIBLE_TIME * 6) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
 
     // 選擇精靈圖

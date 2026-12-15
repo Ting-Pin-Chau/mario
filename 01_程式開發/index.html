@@ -9,12 +9,14 @@
   <div id="game-container">
     <canvas id="game" width="960" height="512"></canvas>
     <div id="help">
-      A/D 左右移動　W 或 ↑ 跳躍　S 快速落下　空白鍵 發射火球／冰球（吃到花朵後）　貼牆按住方向鍵可蹬牆下降、再按跳躍蹬牆跳<br>
-      火焰花：火球可消滅敵人（最多彈 5 次）　冰凍花：冰球把敵人凍成冰塊（冰塊可踩碎得分，5 秒後解凍）<br>
-      水管：走到水管上即可傳送到其他區域（草原 → 地洞 → 城堡）　旗桿：摸到旗桿頂部可加 1 生命
+      主選單：← → 選擇關卡（1～5）或商店道具　W／空白鍵 確認｜遊戲中 ESC 回主選單<br>
+      A/D 左右移動　W 或 ↑ 跳躍（按住可連續跳）　S 快速落下　空白鍵 發射火球／冰球（需先在商店購買裝備）<br>
+      金幣會自動存檔（下次開瀏覽器還在）　商店可購買火焰花／冰凍花　旗桿：摸到旗桿頂部可加 1 生命<br>
+      受傷梯度：變身→大人→小人→失去生命（碰到怪物閃爍 3 次無敵 1 秒；掉坑／時間到＝直接失去生命）
     </div>
   </div>
   <script src="js/config.js"></script>
+  <script src="js/save.js"></script>
   <script src="js/assets.js"></script>
   <script src="js/sound.js"></script>
   <script src="js/input.js"></script>

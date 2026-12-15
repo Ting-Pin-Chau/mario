@@ -1,8 +1,8 @@
-// 主遊戲：迴圈、攝影機、碰撞判定、計分與生命系統、UI、多區域水管切換
+// 主遊戲：迴圈、攝影機、碰撞判定、計分與生命系統、UI、主選單（關卡選擇＋商店）、水管傳送
 const GAME = {
   canvas: null,
   ctx: null,
-  state: 'playing', // playing | gameover | clear | transitioning
+  state: 'menu', // menu | playing | gameover | clear | transitioning
   player: null,
   enemies: [],
   projectiles: [],
@@ -15,16 +15,23 @@ const GAME = {
   bumpAnims: [],  // 問號塊頂起動畫
   popItems: [],   // 冒出的道具（金幣/蘑菇）
   flagTopBonusGiven: false,  // 旗桿頂部加命只給一次
-  transitionTimer: 0,        // 水管切換計時
-  transitionTarget: -1,      // 目標區域
-  transitionPhase: 'none',   // none | fadeout | fadein
+  currentLevel: 0,            // 目前關卡編號（0~4）
+  transitionTimer: 0,         // 水管傳送計時
+  transitionTarget: -1,       // 目標關卡
+  transitionPhase: 'none',    // none | fadeout | fadein
+  menuCursor: 0,              // 主選單游標位置
+  prevMenuL: false,           // 主選單左右鍵邊界偵測
+  prevMenuR: false,
+  menuMsg: '',                // 主選單提示訊息
+  menuMsgTimer: 0,
 
   init() {
     this.canvas = document.getElementById('game');
     this.ctx = this.canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false; // 像素風格：關閉平滑縮放，畫面更清晰
     Input.init();
-    LEVEL.load();
+    SAVE.load();
+    LEVEL.load(this.currentLevel);
     this.resetLevel();
 
     // 等待素材與音效載入完成後才開始遊戲迴圈
@@ -75,6 +82,8 @@ const GAME = {
   resetLevel() {
     const spawn = LEVEL.spawns.player;
     this.player = new Player(spawn.x, spawn.y);
+    // 套用在商店裝備的能力（火焰花／冰凍花）
+    if (SAVE.data.equipped !== 'small') this.player.getFlower(SAVE.data.equipped);
     this.enemies = LEVEL.spawns.enemies.map(e =>
       e.type === 'goomba' ? new Goomba(e.x, e.y) : new Koopa(e.x, e.y)
     );
@@ -89,8 +98,8 @@ const GAME = {
   restart() {
     this.score = 0;
     this.lives = CONFIG.START_LIVES;
-    // 重設所有區域的特殊塊（包含 bumping 狀態）
-    LEVEL.loadArea(0);
+    // 重新載入目前關卡，重設特殊塊（包含 bumping 狀態）
+    LEVEL.load(this.currentLevel);
     for (const row of LEVEL.grid) {
       for (const cell of row) {
         if (cell.type === 'used' || cell.type === 'bumping') cell.type = cell.baseTile || 'question';
@@ -105,19 +114,32 @@ const GAME = {
   update(dt) {
     Input.update(dt);
 
+    if (this.state === 'menu') {
+      this.updateMenu(dt);
+      return;
+    }
+
     if (this.state === 'gameover' || this.state === 'clear') {
+      if (Input.consume('menu')) { this.enterMenu(); return; }
       if (Input.consumeJump() || Input.consumeFire()) this.restart();
       return;
     }
 
-    // 水管切換動畫中：不更新遊戲邏輯
+    // ESC → 回主選單（金幣已即時存檔，不會遺失）
+    if (Input.consume('menu')) {
+      this.enterMenu();
+      return;
+    }
+
+    // 水管傳送動畫中：不更新遊戲邏輯
     if (this.state === 'transitioning') {
       this.transitionTimer -= dt;
       if (this.transitionPhase === 'fadeout' && this.transitionTimer <= 0) {
-        // 淡出完成 → 切換區域
+        // 淡出完成 → 傳送到目標關卡
         this.transitionPhase = 'fadein';
         this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
-        LEVEL.loadArea(this.transitionTarget);
+        LEVEL.load(this.transitionTarget);
+        this.currentLevel = this.transitionTarget;
         this.resetLevel();
       } else if (this.transitionPhase === 'fadein' && this.transitionTimer <= 0) {
         // 淡入完成 →恢復遊戲
@@ -249,12 +271,31 @@ const GAME = {
         SOUND.play('stomp');
         this.addFloatText('+' + CONFIG.ENEMY.STOMP_SCORE, e.x, e.y);
       } else {
-        if (e.isHarmful() && p.hurt()) {
-          this.loseLife();
-          return;
-        }
+        if (e.isHarmful() && this.playerDamaged()) return;
       }
     }
+  },
+
+  // 受傷處理（梯度）：變身（火焰／冰凍）→失去變身變回大人；大人→縮成小人；小人→失去生命
+  // 受傷／復活時角色閃爍 3 次、無敵 1 秒（由 player.hurt() 設定）
+  playerDamaged() {
+    const p = this.player;
+    if (!p.hurt()) return false; // 已有無敵保護：這次傷害無效
+    if (p.power !== 'small') {
+      // 失去變身（火焰／冰凍能力），變回大形態
+      p.power = 'small';
+      p.fireCooldown = 0;
+      p.grow(); // 保險：確保至少是大形態
+      this.addFloatText('失去變身!', p.x, p.y - 16);
+    } else if (p.form === 'big') {
+      // 大 → 小
+      p.shrink();
+      this.addFloatText('縮小了!', p.x, p.y - 16);
+    } else {
+      // 小形態：失去生命並復活
+      this.loseLife();
+    }
+    return true;
   },
 
   overlaps(a, b) {
@@ -270,6 +311,7 @@ const GAME = {
           p.y < c.y + c.h && p.y + p.h > c.y) {
         c.taken = true;
         this.score += CONFIG.COIN_SCORE;
+        SAVE.addCoins(1); // 金幣即時存檔（跨 session 累積）
         this.addFloatText('+' + CONFIG.COIN_SCORE, c.x, c.y);
         SOUND.play('coin');
       }
@@ -323,34 +365,122 @@ const GAME = {
       }
       this.state = 'clear';
       this.score += Math.floor(this.time) * CONFIG.TIME_BONUS;
+      SAVE.unlockLevel(this.currentLevel + 1); // 過關解鎖下一關
     }
   },
 
-  // 水管切換判定：玩家站在水管上 → 切換區域
+  // 水管傳送判定：玩家站在水管上 → 傳送到目標關卡
   checkPipe() {
     if (!this.player.onGround) return;
     const p = this.player;
     const footY = p.y + p.h;
     const footRow = Math.floor((footY + 1) / CONFIG.TILE);
     const footCol = Math.floor((p.x + p.w / 2) / CONFIG.TILE);
-    
+
     // 檢查腳下是否為水管
     const tile = LEVEL.tileAt(footCol, footRow);
     if (tile.type !== 'pipe') return;
-    
+
     // 查找水管資料
     const pipe = LEVEL.getPipeAt(footCol, footRow);
-    if (!pipe) return;
-    
-    // 觸發區域切換
-    this.startTransition(pipe.targetArea);
+    if (!pipe || pipe.targetLevel === undefined) return;
+
+    // 觸發水管傳送（只傳送到目標關卡，不切換主題）
+    this.startTransition(pipe.targetLevel);
   },
 
-  startTransition(targetArea) {
+  startTransition(targetLevel) {
     this.state = 'transitioning';
     this.transitionPhase = 'fadeout';
     this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
-    this.transitionTarget = targetArea;
+    this.transitionTarget = targetLevel;
+  },
+
+  // 回到主選單（重設目前關卡供背景預覽）
+  enterMenu() {
+    this.state = 'menu';
+    this.menuMsg = '';
+    this.menuMsgTimer = 0;
+  },
+
+  // --- 主選單：關卡選擇（1~5）＋商店 ---
+  getMenuItems() {
+    const items = [];
+    for (let i = 0; i < 5; i++) {
+      items.push({
+        type: 'level',
+        index: i,
+        label: `第 ${i + 1} 關 ${LEVELS[i] ? LEVELS[i].name : ''}`,
+        locked: !LEVELS[i] || (i + 1) > SAVE.data.unlocked
+      });
+    }
+    items.push({ type: 'shop', kind: 'fire', price: CONFIG.SHOP.FIRE_PRICE });
+    items.push({ type: 'shop', kind: 'ice', price: CONFIG.SHOP.ICE_PRICE });
+    return items;
+  },
+
+  updateMenu(dt) {
+    if (this.menuMsgTimer > 0) this.menuMsgTimer -= dt;
+    const items = this.getMenuItems();
+    if (this.menuCursor >= items.length) this.menuCursor = 0;
+
+    // 左右移動（邊界偵測，按住不連掃）
+    const left = Input.isDown('left');
+    const right = Input.isDown('right');
+    if (left && !this.prevMenuL) {
+      this.menuCursor = (this.menuCursor - 1 + items.length) % items.length;
+    }
+    if (right && !this.prevMenuR) {
+      this.menuCursor = (this.menuCursor + 1) % items.length;
+    }
+    this.prevMenuL = left;
+    this.prevMenuR = right;
+
+    // 確認（W／↑ 或 空白鍵）
+    if (Input.consumeJump() || Input.consumeFire()) {
+      const item = items[this.menuCursor];
+      if (item.type === 'level') {
+        if (item.locked) {
+          this.setMenuMsg('敬請期待！');
+        } else {
+          this.startLevel(item.index);
+        }
+      } else {
+        this.buyShopItem(item);
+      }
+    }
+  },
+
+  setMenuMsg(text) {
+    this.menuMsg = text;
+    this.menuMsgTimer = 2;
+  },
+
+  // 商店：未購買→花金幣購買並裝備；已購買→切換裝備
+  buyShopItem(item) {
+    const name = item.kind === 'fire' ? '火焰花' : '冰凍花';
+    if (SAVE.data.owned[item.kind]) {
+      SAVE.toggleEquip(item.kind);
+      this.setMenuMsg(SAVE.data.equipped === item.kind ? `已裝備${name}！` : `已卸下${name}`);
+      SOUND.play('powerup');
+    } else if (SAVE.buy(item.kind, item.price)) {
+      SAVE.data.equipped = item.kind; // 買完直接裝備
+      SAVE.save();
+      this.setMenuMsg(`購買${name}成功並裝備！`);
+      SOUND.play('powerup');
+    } else {
+      this.setMenuMsg('金幣不足，先去吃金幣吧！');
+    }
+  },
+
+  // 從選單開始一個關卡
+  startLevel(index) {
+    this.currentLevel = index;
+    this.score = 0;
+    this.lives = CONFIG.START_LIVES;
+    LEVEL.load(index);
+    this.resetLevel();
+    this.state = 'playing';
   },
 
   loseLife() {
@@ -362,11 +492,20 @@ const GAME = {
     }
     this.time = CONFIG.LEVEL_TIME;
     const spawn = LEVEL.spawns.player;
-    this.player.x = spawn.x;
-    this.player.y = spawn.y;
-    this.player.vx = 0;
-    this.player.vy = 0;
-    this.player.invincible = CONFIG.PLAYER.INVINCIBLE_TIME;
+    // 復活：回到商店裝備的基礎形態（沒裝備＝小人；有裝備花朵＝重新變身）
+    const p = this.player;
+    p.power = 'small';
+    p.fireCooldown = 0;
+    p.form = 'small';
+    p.w = CONFIG.PLAYER.SMALL_WIDTH;
+    p.h = CONFIG.PLAYER.SMALL_HEIGHT;
+    p.x = spawn.x;
+    p.y = spawn.y;
+    p.vx = 0;
+    p.vy = 0;
+    if (SAVE.data.equipped !== 'small') p.getFlower(SAVE.data.equipped);
+    // 復活無敵：閃爍 3 次、1 秒內不會再受傷
+    p.invincible = CONFIG.PLAYER.INVINCIBLE_TIME;
   },
 
   updateCamera() {
@@ -409,6 +548,7 @@ const GAME = {
         // 消失時給分
         if (item.type === 'coin') {
           this.score += CONFIG.QUESTION_SCORE;
+          SAVE.addCoins(1); // 問號塊的金幣也存檔
           this.addFloatText('+' + CONFIG.QUESTION_SCORE, item.x, item.y);
         }
       }
@@ -418,7 +558,14 @@ const GAME = {
 
   render() {
     const ctx = this.ctx;
-    // 天空（依區域顏色）
+
+    // 主選單：關卡選擇＋商店
+    if (this.state === 'menu') {
+      this.renderMenu(ctx);
+      return;
+    }
+
+    // 天空（依關卡顏色）
     ctx.fillStyle = LEVEL.getSkyColor();
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
@@ -436,7 +583,7 @@ const GAME = {
     this.renderFloatTexts(ctx);
     this.renderHUD(ctx);
 
-    // 水管切換淡入淡出
+    // 水管傳送淡入淡出
     if (this.state === 'transitioning') {
       const alpha = this.transitionPhase === 'fadeout'
         ? 1 - (this.transitionTimer / CONFIG.PIPE.TRANSITION_TIME)
@@ -445,8 +592,72 @@ const GAME = {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
-    if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', '按 W 或 空白鍵 重新開始');
-    if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score} 按 W 或 空白鍵 再玩一次`);
+    if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', '按 W 或 空白鍵 重新開始｜ESC 回主選單');
+    if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score} 按 W 或 空白鍵 再玩一次｜ESC 回主選單`);
+  },
+
+  // 主選單畫面：標題＋金幣＋關卡 1~5＋商店（火焰花／冰凍花）
+  renderMenu(ctx) {
+    const w = this.canvas.width, h = this.canvas.height;
+
+    // 背景與地面
+    ctx.fillStyle = '#5c94fc';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#c84c0c';
+    ctx.fillRect(0, h - 56, w, 56);
+    ctx.fillStyle = '#e07840';
+    for (let x = 0; x < w; x += 32) ctx.fillRect(x + 2, h - 54, 28, 6);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillText('超級瑪利歐', w / 2, 76);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`金幣：${SAVE.data.coins}`, w / 2, 112);
+
+    // 選項列表
+    const items = this.getMenuItems();
+    const startY = 160;
+    const rowH = 40;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const y = startY + i * rowH;
+      const selected = i === this.menuCursor;
+
+      if (selected) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.fillRect(w / 2 - 230, y - 24, 460, 32);
+      }
+
+      let label;
+      if (item.type === 'level') {
+        label = item.label + (item.locked ? '（鎖定）' : '');
+        ctx.fillStyle = item.locked ? '#b8b8b8' : '#fff';
+      } else {
+        const name = item.kind === 'fire' ? '火焰花' : '冰凍花';
+        if (SAVE.data.owned[item.kind]) {
+          label = `商店：${name}（已擁有）${SAVE.data.equipped === item.kind ? '【裝備中】' : '【按下裝備】'}`;
+        } else {
+          label = `商店：${name} ${item.price} 金幣`;
+        }
+        ctx.fillStyle = '#ffe14d';
+      }
+      ctx.font = selected ? 'bold 21px sans-serif' : '19px sans-serif';
+      ctx.fillText(label, w / 2, y);
+    }
+
+    // 提示訊息（購買／鎖定等）
+    if (this.menuMsgTimer > 0) {
+      ctx.fillStyle = '#ffe14d';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(this.menuMsg, w / 2, h - 96);
+    }
+
+    // 操作說明
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('← → 選擇  W／空白鍵 確認', w / 2, h - 20);
+    ctx.textAlign = 'left';
   },
 
   renderBackground(ctx) {
@@ -518,15 +729,15 @@ const GAME = {
         }
         
         if (t.type === 'solid') {
-          // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質；地洞區域用深灰色
+          // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質
           const isGround = row >= LEVEL.height - 2;
           const solidImg = isGround ? groundImg : brickImg;
           if (solidImg) {
             ctx.drawImage(solidImg, x, y, W, W);
           } else {
-            ctx.fillStyle = LEVEL.currentArea === 1 ? '#4a4a5a' : '#c84c0c';
+            ctx.fillStyle = '#c84c0c';
             ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = LEVEL.currentArea === 1 ? '#5a5a6a' : '#e07840';
+            ctx.fillStyle = '#e07840';
             ctx.fillRect(x + 2, y + 2, W - 4, 6);
           }
         } else if (t.type === 'question' || t.type === 'bumping') {
@@ -685,24 +896,26 @@ const GAME = {
       ctx.fillText(`生命 ×${this.lives}`, 200, 32);
     }
 
-    // 得分
+    // 得分與金幣（金幣為跨 session 累積的存檔數）
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 20px sans-serif';
     ctx.textAlign = 'left';
     if (coinUI) {
       ctx.drawImage(coinUI, 110, 12, 16, 16);
       ctx.fillText(`${this.score}`, 132, 28);
+      ctx.drawImage(coinUI, 240, 12, 16, 16);
+      ctx.fillText(`${SAVE.data.coins}`, 262, 28);
     } else {
-      ctx.fillText(`得分 ${this.score}`, 20, 32);
+      ctx.fillText(`得分 ${this.score}  金幣 ${SAVE.data.coins}`, 20, 32);
     }
 
     // 時間
-    ctx.fillText(`時間 ${Math.ceil(this.time)}`, 380, 32);
+    ctx.fillText(`時間 ${Math.ceil(this.time)}`, 400, 32);
     const powerText = this.player.power === 'fire' ? '火焰花' :
                       this.player.power === 'ice' ? '冰凍花' : '無';
     ctx.fillText(`技能 ${powerText}`, 540, 32);
     ctx.textAlign = 'right';
-    ctx.fillText(LEVEL.getAreaName(), this.canvas.width - 20, 32);
+    ctx.fillText(`第 ${this.currentLevel + 1} 關 ${LEVEL.getLevelName()}`, this.canvas.width - 20, 32);
     ctx.textAlign = 'left';
   },
 

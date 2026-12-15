@@ -8,7 +8,8 @@ const Input = {
     'd': 'right', 'arrowright': 'right',
     'w': 'jump', 'arrowup': 'jump',
     ' ': 'fire',  // 空白鍵＝技能（火球／冰球）
-    's': 'down', 'arrowdown': 'down'
+    's': 'down', 'arrowdown': 'down',
+    'escape': 'menu'  // ESC＝回主選單
   },
 
   init() {
@@ -48,6 +49,15 @@ const Input = {
   consumeFire() {
     if (this.buffer.fire > 0) {
       this.buffer.fire = 0;
+      return true;
+    }
+    return false;
+  },
+
+  // 通用消耗（ESC／選單等動作）
+  consume(action) {
+    if (this.buffer[action] > 0) {
+      this.buffer[action] = 0;
       return true;
     }
     return false;

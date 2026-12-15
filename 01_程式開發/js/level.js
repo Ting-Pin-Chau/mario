@@ -1,82 +1,36 @@
-// 關卡資料：多區域 + 水管切換
+// 關卡資料：共 5 關（目前只完成第 1 關「草原」，第 2～5 關籌劃中）
+// 水管只做傳送：之後的關卡可用水管 { col, row, targetLevel } 傳送到其他關卡（不切換主題）
 // 圖例：# 地塊  ? 問號塊  X 已用過  o 金幣  P 玩家出生  G 蘑菇怪  T 烏龜
 //       F 旗桿  f 火焰花塊  i 冰凍花塊  n 水管  S 水管出生點  空白 空氣
 
-const LEVEL_AREAS = [
+const LEVELS = [
   {
     name: '草原',
     skyColor: '#5c94fc',
     map: [
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                                    ##   ##                                                                                                         ',
-      '                                    ##   ##                                                                                                         ',
-      '                                    ##   ##                                                                                                         ',
-      '                                    ##   ##ooo G                                                                                                    ',
-      '                                    ##   ########                                                                                                   ',
-      '                        oooo        ##   ########                oo                     #                                                           ',
-      '              f i                   ##   ########   ?           ####            ?      ##                                                           ',
-      '                                         ########                                     ###                                                           ',
-      '       ooo                               ########                           ooo      ####                                                           ',
-      '   P        G            T       G       ########           T           G G         #####                                                              ',
-      '####################   #######  ####################################################################     #################################',
-      '####################   #######  ####################################################################     #################################'
+      '                                                                                                                                                                                         ',
+      '                                                                                                                                                                                         ',
+      '                                                                                                                                                                                         ',
+      '                                                                      oo  oo                                                                                                             ',
+      '                                                                      ##  ##                                                                                                             ',
+      '                                                                      ##  ##                    oo                                                                                       ',
+      '                                                                      ##oo##                    ##                                                                          #            ',
+      '                                                                      ##  ##               oo                                                                              ##            ',
+      '                                                                      ##  ##               ##                                                                             ###            ',
+      '                                                                      ##oo##          oo                                                                                 ####            ',
+      '               fi         ?                 ?         oo   oo   oo    ##  ##          ##                      ?       ooo               ?                               #####            ',
+      '                                                         o    o    o  ##  ##     oo                                                                                    ######            ',
+      '                                                      ##   ##   ##        ##     ##                                                             ooo                   #######            ',
+      '   P   ooo  G              T     G          G  T                          ##  G                        G    T      G                      G      T      GG           ######## oo  F      ',
+      '####################   #############   ############                  #############################################################   ####################################################',
+      '####################   #############   ############                  #############################################################   ####################################################'
     ],
-    pipes: [
-      { col: 128, row: 12, targetArea: 1 }  // 草原末端的水管連到地洞（突出地面 2 格）
-    ]
+    pipes: []  // 第 1 關沒有水管；之後加關卡時可放 { col, row, targetLevel }
   },
-  {
-    name: '地洞',
-    skyColor: '#1a1a2e',
-    map: [
-      '####################################################################################################################################',
-      '####################################################################################################################################',
-      '####################################################################################################################################',
-      '                                                                                                                                    ',
-      '                                                                                                                                    ',
-      '                                                                                                                                    ',
-      '                                                                                                                                    ',
-      '                    G                              T                              G                                                  ',
-      '              #######                          ########                        #######                                               ',
-      '                                                                                                                                    ',
-      '        S     oo oo oo                    ?        ?        ?        oo oo oo                                                       ',
-      '              ########                ########  ########  ########    ########                                                     ',
-      '                                                                                                                                    ',
-      '     G          T          G          T          G          T          G          T                                                 ',
-      '####################   #######  ######################################################################      ',
-      '####################   #######  ######################################################################      '
-    ],
-    pipes: [
-      { col: 5, row: 12, targetArea: 0 },    // 地洞入口的水管連回草原
-      { col: 100, row: 12, targetArea: 2 }   // 地洞末端的水管連到城堡
-    ]
-  },
-  {
-    name: '城堡',
-    skyColor: '#2d1b2e',
-    map: [
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                                                                                                                                                    ',
-      '                    ##   ##                                                                                                                          ',
-      '                    ##   ##                                                                                                                          ',
-      '                    ##   ##                                                                                                                          ',
-      '                    ##   ##ooo G                                                                                                                     ',
-      '                    ##   ########                                                                                                                   ',
-      '         oooo       ##   ########                oo                     #                                                                           ',
-      '       f i          ##   ########   ?           ####            ?      ##                                                                           ',
-      '                    ########                                     ###                                                                           ',
-      '       ooo          ########                           ooo      ####                                                                           ',
-      '   S       G        ########           T           G G         #####    F                                                                          ',
-      '################   #######  ####################################################################        ',
-      '################   #######  ####################################################################        '
-    ],
-    pipes: []
-  }
+  null,  // 第 2 關（籌劃中）
+  null,  // 第 3 關（籌劃中）
+  null,  // 第 4 關（籌劃中）
+  null   // 第 5 關（籌劃中）
 ];
 
 const LEVEL = {
@@ -86,30 +40,27 @@ const LEVEL = {
   spawns: { player: null, enemies: [] },
   flag: null,
   coins: [],
-  currentArea: 0,
+  currentIndex: 0,
   pipes: [],
 
-  load() {
-    this.loadArea(0);
-  },
+  // 載入指定編號的關卡（0~4）；該關尚未製作（null）時不做任何事
+  load(index) {
+    const level = LEVELS[index];
+    if (!level) return;
 
-  loadArea(index) {
-    const area = LEVEL_AREAS[index];
-    if (!area) return;
-    
-    this.currentArea = index;
+    this.currentIndex = index;
     const W = CONFIG.TILE;
-    this.height = area.map.length;
-    this.width = Math.max(...area.map.map(r => r.length));
+    this.height = level.map.length;
+    this.width = Math.max(...level.map.map(r => r.length));
     this.grid = [];
     this.spawns = { player: null, enemies: [] };
     this.flag = null;
     this.coins = [];
-    this.pipes = area.pipes || [];
+    this.pipes = level.pipes || [];
 
     // 先解析地圖
     for (let row = 0; row < this.height; row++) {
-      const line = area.map[row].padEnd(this.width, ' ');
+      const line = level.map[row].padEnd(this.width, ' ');
       const cells = [];
       for (let col = 0; col < this.width; col++) {
         const ch = line[col];
@@ -165,12 +116,14 @@ const LEVEL = {
     }
   },
 
-  getAreaName() {
-    return LEVEL_AREAS[this.currentArea].name;
+  getLevelName() {
+    const level = LEVELS[this.currentIndex];
+    return level ? level.name : '';
   },
 
   getSkyColor() {
-    return LEVEL_AREAS[this.currentArea].skyColor;
+    const level = LEVELS[this.currentIndex];
+    return level ? level.skyColor : '#5c94fc';
   },
 
   tileAt(col, row) {
