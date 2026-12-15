@@ -23,9 +23,11 @@ const GAME = {
     // 等待素材與音效載入完成後才開始遊戲迴圈
     let assetsReady = false;
     let soundsReady = false;
+    let loopStarted = false;  // 防止迴圈被啟動多次
 
     const checkReady = () => {
-      if (assetsReady && soundsReady) {
+      if (assetsReady && soundsReady && !loopStarted) {
+        loopStarted = true;
         // 首次使用者互動後播放 BGM
         const startBGM = () => {
           SOUND.playBGM();
