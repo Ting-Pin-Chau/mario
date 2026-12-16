@@ -9,16 +9,50 @@
   <div id="game-container">
     <canvas id="game" width="960" height="512"></canvas>
     <div id="help">
-      主選單：← → 選擇關卡（1～5）或商店　W／空白鍵 確認｜遊戲中 ESC 回主選單<br>
-      商店：← → 選道具格　W／空白鍵 購買／裝備　ESC 回主選單（長大菇＝進關是大人身）<br>
-      防呆：已裝備特殊道具時，購買新道具會先跳出確認視窗（←→ 選「確定購買／取消」）｜商店 6 格：長大菇、火焰花、冰凍花、企鵝、飛行帽、無敵星星<br>
-      A/D 左右移動　W 或 ↑ 跳躍（按住可連續跳）　S 快速落下　空白鍵 發射子彈（火焰花／冰凍花）<br>
-      企鵝：在雪面上按住 A/D＋按一次 S 進入滑行（比走路快、撞怪即殺、側撞可破紅磚；可轉彎、可發冰球；撞牆／離雪／按 W 跳躍結束）<br>
-      飛行帽：空白鍵起飛，落地後可再按一次空白鍵向上助推（滑翔緩降）；上升中碰怪即殺、滑翔踩怪可殺、側面碰撞一般受傷<br>
-      無敵星星：進關即帶 5 秒無敵光環（碰到怪物即殺＋200 分），HUD 顯示倒數<br>
-      關卡道具：長大菇＋特殊道具（L1/L2＝火焰花、L3＝企鵝、L4＝飛行帽、L5＝星星）；紅磚只有企鵝滑行或大人／飛行頭槌可破，小人頭槌只晃不破<br>
-      金幣會自動存檔（下次開瀏覽器還在）　旗桿：摸到旗桿頂部可加 1 生命<br>
-      受傷梯度：變身→大人→小人→失去生命（碰到怪物閃爍 3 次無敵 1 秒；掉坑／時間到＝直接失去生命）
+      <div id="help-head">
+        <span class="help-title">操作說明</span>
+        <button id="help-toggle" type="button">收合 ▴</button>
+      </div>
+      <div id="help-body">
+        <div class="help-grid">
+          <div class="help-card">
+            <h4>基本操作</h4>
+            <ul>
+              <li><b>A／D</b> 左右移動</li>
+              <li><b>W／↑</b> 跳躍（按住可連續跳）</li>
+              <li><b>S</b> 快速落下</li>
+              <li><b>空白鍵</b> 發射子彈（火焰花／冰凍花）</li>
+            </ul>
+          </div>
+          <div class="help-card">
+            <h4>選單與商店</h4>
+            <ul>
+              <li>主選單：<b>←→</b> 選關卡（1～5）或商店，<b>W／空白鍵</b> 確認</li>
+              <li>商店：<b>←→</b> 選道具格，<b>W／空白鍵</b> 購買／裝備</li>
+              <li>已裝備特殊道具時，購買新道具會先跳確認視窗</li>
+              <li>商店 6 格：長大菇、火焰花、冰凍花、企鵝、飛行帽、無敵星星</li>
+              <li><b>ESC</b> 回主選單（金幣已即時存檔）</li>
+            </ul>
+          </div>
+          <div class="help-card">
+            <h4>特殊道具</h4>
+            <ul>
+              <li><b>企鵝</b>：雪地按住 A/D＋按一次 S 滑行（撞怪即殺、側撞破紅磚；撞牆／離雪／按 W 結束）</li>
+              <li><b>飛行帽</b>：空白鍵起飛、落地再按助推；上升碰怪即殺、側撞受傷</li>
+              <li><b>無敵星星</b>：進關帶 5 秒無敵（碰怪即殺＋200 分），HUD 顯示倒數</li>
+            </ul>
+          </div>
+          <div class="help-card">
+            <h4>關卡與規則</h4>
+            <ul>
+              <li>道具：長大菇＋特殊道具（L1/L2 火焰、L3 企鵝、L4 飛行、L5 星星）</li>
+              <li>紅磚只有企鵝滑行或大人／飛行頭槌可破，小人頭槌只晃不破</li>
+              <li>金幣自動存檔；摸旗桿頂部＋1 生命</li>
+              <li>受傷梯度：變身→大人→小人→失去生命（碰怪閃爍 3 次無敵 1 秒）</li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
   <script src="js/config.js"></script>
@@ -31,5 +65,16 @@
   <script src="js/player.js"></script>
   <script src="js/enemies.js"></script>
   <script src="js/game.js"></script>
+  <script>
+    // 操作說明收合／展開
+    (function () {
+      var help = document.getElementById('help');
+      var btn = document.getElementById('help-toggle');
+      btn.addEventListener('click', function () {
+        var collapsed = help.classList.toggle('collapsed');
+        btn.textContent = collapsed ? '展開 ▾' : '收合 ▴';
+      });
+    })();
+  </script>
 </body>
 </html>

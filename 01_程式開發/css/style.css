@@ -23,5 +23,80 @@ canvas {
 #help {
   color: #ccc;
   margin-top: 10px;
+  font-size: 13px;
+  width: 960px;
+  text-align: left;
+}
+
+#help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #16213e;
+  border: 1px solid #2a3a5e;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.help-title {
+  font-weight: bold;
+  color: #ffd75e;
   font-size: 14px;
+}
+
+#help-toggle {
+  background: #2a3a5e;
+  color: #ccc;
+  border: 1px solid #3d5178;
+  border-radius: 4px;
+  padding: 3px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+#help-toggle:hover {
+  background: #3d5178;
+  color: #fff;
+}
+
+#help.collapsed #help-body {
+  display: none;
+}
+
+#help.collapsed #help-head {
+  border-radius: 6px;
+}
+
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.help-card {
+  background: #16213e;
+  border: 1px solid #2a3a5e;
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.help-card h4 {
+  margin: 0 0 6px;
+  color: #7ec8ff;
+  font-size: 13px;
+  border-bottom: 1px solid #2a3a5e;
+  padding-bottom: 4px;
+}
+
+.help-card ul {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+
+.help-card b {
+  color: #ffd75e;
+  font-weight: bold;
 }
