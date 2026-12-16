@@ -45,7 +45,7 @@ const LEVELS = [
     special: 'ice',    // 本關特殊道具：冰凍花（吃到後可發射冰球）
     items: [
       { col: 6,   row: 10, kind: 'mushroom' },
-      { col: 49,  row: 10, kind: 'special' },
+      { col: 48,  row: 10, kind: 'special' },
       { col: 128, row: 10, kind: 'mushroom' },
       { col: 166, row: 10, kind: 'special' }
     ],
@@ -60,7 +60,7 @@ const LEVELS = [
       '                                                                                                                                                                                     ###',
       '                                                                                                                                                                                ooooooo#',
       '                                                                                      oooo                                                                                         #####',
-      '      ?               oooo                       ?                                    ####                    BBBBB  BBBB       ?                                     ?           ######',
+      '      ?               oooo                      ?                                     ####                    BBBBB  BBBB       ?                                     ?           ######',
       '                      ####                        ooo                               ########                                                                                     #######',
       '                    ########                      ######                          ############                 ooooooooo                                                        ########',
       '   P              ############          G         ######                G       ################    G   G                           T            G    G         T              #########  F',
