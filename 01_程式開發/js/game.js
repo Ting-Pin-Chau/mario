@@ -58,6 +58,7 @@ const GAME = {
   transitionTimer: 0,         // 水管傳送計時
   transitionTarget: -1,       // 目標關卡
   transitionPhase: 'none',    // none | fadeout | fadein
+  transitionInLevel: false,   // true＝關內水管通道（不重載關卡，只淡入淡出）
   menuCursor: 0,              // 主選單游標位置
   prevMenuL: false,           // 主選單左右鍵邊界偵測
   prevMenuR: false,
@@ -142,6 +143,7 @@ const GAME = {
     this.castleTorches = [];
     this.castleParticleTimer = 0;
     this.pipeCooldown = 0;
+    this.transitionInLevel = false;
     this.flagTopBonusGiven = false;
   },
 
@@ -190,15 +192,27 @@ const GAME = {
     if (this.state === 'transitioning') {
       this.transitionTimer -= dt;
       if (this.transitionPhase === 'fadeout' && this.transitionTimer <= 0) {
-        // 淡出完成 → 傳送到目標關卡
+        // 淡出完成 → 傳送到目標關卡（關內水管通道則不重載，只淡入）
         this.transitionPhase = 'fadein';
         this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
-        LEVEL.load(this.transitionTarget);
-        this.currentLevel = this.transitionTarget;
-        this.resetLevel();
+        if (this.transitionInLevel) {
+          // 全黑時：玩家移到出口水管頂，淡入後就像「從水管冒出來」
+          const p = this.player;
+          p.x = this.pipeExitPos.x;
+          p.y = this.pipeExitPos.y;
+          p.vx = 0;
+          p.vy = 0;
+          p.sliding = false;
+          p.onGround = true;
+        } else {
+          LEVEL.load(this.transitionTarget);
+          this.currentLevel = this.transitionTarget;
+          this.resetLevel();
+        }
       } else if (this.transitionPhase === 'fadein' && this.transitionTimer <= 0) {
         // 淡入完成 →恢復遊戲
         this.transitionPhase = 'none';
+        this.transitionInLevel = false;
         this.state = 'playing';
       }
       return;
@@ -579,13 +593,17 @@ const GAME = {
     // 關內傳送（高度調整）：同一關卡、前方較低位置（非捷徑、不改關卡）
     if (pipe.targetLevel === undefined && pipe.targetCol !== undefined) {
       const W = CONFIG.TILE;
-      p.x = pipe.targetCol * W + (W - p.w) / 2;
-      p.y = pipe.targetRow * W - p.h - 0.01;
-      p.vx = 0;
-      p.vy = 0;
-      p.sliding = false;
       this.pipeCooldown = 0.6; // 冷卻：避免落點又是水管時重複觸發
       this.addFloatText('水管傳送!', p.x, p.y - 16);
+      // 關內水管通道：先淡出（玩家留在入口），全黑時移到出口水管頂再淡入
+      this.state = 'transitioning';
+      this.transitionPhase = 'fadeout';
+      this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
+      this.transitionInLevel = true;
+      this.pipeExitPos = {
+        x: pipe.targetCol * W + (W - p.w) / 2,
+        y: pipe.targetRow * W - p.h - 0.01
+      };
       return;
     }
 
@@ -599,6 +617,7 @@ const GAME = {
     this.transitionPhase = 'fadeout';
     this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
     this.transitionTarget = targetLevel;
+    this.transitionInLevel = false;
   },
 
   // 回到主選單（重設目前關卡供背景預覽）
