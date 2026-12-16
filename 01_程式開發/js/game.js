@@ -716,12 +716,12 @@ const GAME = {
   // 商店 6 個格子：長大菇、火、冰、企鵝、飛行帽、無敵星星
   getShopItems() {
     return [
-      { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身', price: CONFIG.SHOP.MUSHROOM_PRICE },
-      { kind: 'fire', name: '火焰花', desc: '可發射火球', price: CONFIG.SHOP.FIRE_PRICE },
-      { kind: 'ice', name: '冰凍花', desc: '可發射冰球', price: CONFIG.SHOP.ICE_PRICE },
-      { kind: 'penguin', name: '企鵝', desc: '雪地上滑行撞飛敵人', price: CONFIG.SHOP.PENGUIN_PRICE },
-      { kind: 'fly', name: '飛行帽', desc: '空白鍵起飛、滑翔緩降', price: CONFIG.SHOP.FLY_PRICE },
-      { kind: 'star', name: '無敵星星', desc: '進關即帶 5 秒無敵', price: CONFIG.SHOP.STAR_PRICE }
+      { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身', detail: '進關直接是大人身，體型變大、可用頭槌撞破紅磚', price: CONFIG.SHOP.MUSHROOM_PRICE },
+      { kind: 'fire', name: '火焰花', desc: '可發射火球', detail: '空白鍵發射火球消滅敵人', price: CONFIG.SHOP.FIRE_PRICE },
+      { kind: 'ice', name: '冰凍花', desc: '可發射冰球', detail: '空白鍵發射冰球消滅敵人', price: CONFIG.SHOP.ICE_PRICE },
+      { kind: 'penguin', name: '企鵝', desc: '雪地上滑行撞飛敵人', detail: '雪地上按住 A/D＋按一次 S 高速滑行，撞怪即殺、側撞可破紅磚；可轉彎、可發冰球，撞牆／離雪／按 W 結束', price: CONFIG.SHOP.PENGUIN_PRICE },
+      { kind: 'fly', name: '飛行帽', desc: '空白鍵起飛、滑翔緩降', detail: '空白鍵起飛，落地後可再按一次向上助推（滑翔緩降）；上升碰怪即殺、滑翔踩怪可殺、側撞受傷', price: CONFIG.SHOP.FLY_PRICE },
+      { kind: 'star', name: '無敵星星', desc: '進關即帶 5 秒無敵', detail: '進關即帶 5 秒無敵光環，碰到怪物即殺＋200 分，HUD 顯示倒數', price: CONFIG.SHOP.STAR_PRICE }
     ];
   },
 
@@ -1105,11 +1105,39 @@ const GAME = {
       ctx.fillText(status, cx, slotY + 148);
     }
 
+    // 選取道具的詳細說明面板（道具介紹集中在这里）
+    {
+      const item = items[this.shopCursor];
+      if (item && item.detail) {
+        const bw = 720, bh = 112;
+        const bx = (w - bw) / 2, by = 336;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ffd75e';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText(item.name, w / 2, by + 26);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.font = '13px sans-serif';
+        const maxW = bw - 40;
+        const lines = [];
+        let cur = '';
+        for (const ch of item.detail) {
+          if (ctx.measureText(cur + ch).width > maxW) { lines.push(cur); cur = ch; }
+          else cur += ch;
+        }
+        if (cur) lines.push(cur);
+        lines.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, w / 2, by + 50 + i * 20));
+      }
+    }
+
     // 提示訊息（購買／裝備等）
     if (this.menuMsgTimer > 0) {
       ctx.fillStyle = '#ffe14d';
       ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(this.menuMsg, w / 2, slotY + slotH + 46);
+      ctx.fillText(this.menuMsg, w / 2, slotY + slotH + 22);
     }
 
     // 操作說明
