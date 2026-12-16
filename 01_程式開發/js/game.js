@@ -594,8 +594,8 @@ const GAME = {
     // 無目標＝出口水管，不觸發
     if (pipe.targetLevel === undefined && pipe.targetCol === undefined) return;
 
-    // 水管方向：未指定 dir 則依目標位置推斷
-    const dir = pipe.dir || this.inferPipeDir(pipe);
+    // 水管方向：未指定 dir 預設為 'down'（水管由上方進入，按↓）
+    const dir = pipe.dir || 'down';
 
     // 站上新水管時提示要按哪個鍵（同一根只提示一次）
     if (this.pipeHintPipe !== pipe) {
@@ -627,15 +627,6 @@ const GAME = {
     // 跨關卡傳送
     this.pipeHintPipe = null;
     this.startTransition(pipe.targetLevel);
-  },
-
-  // 推斷水管方向（未指定 dir 時）：依目標相對位置
-  inferPipeDir(pipe) {
-    if (pipe.targetCol !== undefined) {
-      if (pipe.targetCol > pipe.col) return 'right';
-      if (pipe.targetCol < pipe.col) return 'left';
-    }
-    return 'down';
   },
 
   // 方向鍵箭頭符號
@@ -1586,30 +1577,74 @@ const GAME = {
     }
   },
 
-  // 水管方向提示：在可傳灌水衛上方畫箭頭＋按鍵提示，讓玩家知道要按哪個方向鍵
+  // 水管方向指示牌：在水管旁邊立一個小木牌，上面畫箭頭，告訴玩家要按哪個方向鍵
   renderPipeHints(ctx) {
     const W = CONFIG.TILE;
     for (const pipe of LEVEL.pipes) {
       // 只畫有目標（可傳送）的水管；出口水管不畫
       if (pipe.targetLevel === undefined && pipe.targetCol === undefined) continue;
-      const dir = pipe.dir || this.inferPipeDir(pipe);
+      const dir = pipe.dir || 'down';
       const px = pipe.col * W - this.camX;
       const py = pipe.row * W;
       // 超出畫面不畫
-      if (px < -W * 2 || px > this.canvas.width + W) continue;
-      const cx = px + W;          // 2x2 水管水平中心
-      const cy = py - 12;         // 水管頂部上方
+      if (px < -W * 3 || px > this.canvas.width + W) continue;
+
+      // 指示牌位置：水管左側，柱子插在水管底部（地面）
+      const groundY = py + 2 * W;               // 水管底部＝地面
+      const boardW = 30, boardH = 26;
+      const boardX = px - W * 0.9 - boardW / 2; // 牌子中心在水管左側
+      const boardY = py + 0.2 * W;              // 牌子靠近水管頂部
+
       ctx.save();
-      ctx.font = 'bold 22px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      const arrow = this.pipeDirArrow(dir);
-      ctx.strokeText(arrow, cx, cy);
-      ctx.fillText(arrow, cx, cy);
+      // 柱子
+      ctx.fillStyle = '#6b4423';
+      ctx.fillRect(boardX + boardW / 2 - 2, boardY + boardH, 4, groundY - (boardY + boardH));
+      // 牌面（圓角木牌）
+      ctx.fillStyle = '#a0703c';
+      ctx.strokeStyle = '#5c3a1e';
+      ctx.lineWidth = 3;
+      this.roundRectPath(ctx, boardX, boardY, boardW, boardH, 5);
+      ctx.fill();
+      ctx.stroke();
+      // 牌面箭頭
+      this.drawSignArrow(ctx, boardX + boardW / 2, boardY + boardH / 2, dir, 9);
       ctx.restore();
     }
+  },
+
+  // 圓角矩形路徑
+  roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  },
+
+  // 在牌面上畫箭頭（依方向鍵方向旋轉）
+  drawSignArrow(ctx, cx, cy, dir, size) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const rot = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 }[dir] || Math.PI / 2;
+    ctx.rotate(rot);
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    // 箭頭預設指向右，再旋轉到目標方向
+    ctx.beginPath();
+    ctx.moveTo(-size, 0);
+    ctx.lineTo(size * 0.4, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(size * 0.15, -size * 0.55);
+    ctx.lineTo(size * 0.15, size * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   },
 
   renderPipeTile(ctx, x, y, col, row, W) {
