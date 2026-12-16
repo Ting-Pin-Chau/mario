@@ -144,6 +144,7 @@ const GAME = {
     this.castleParticleTimer = 0;
     this.pipeCooldown = 0;
     this.transitionInLevel = false;
+    this.pipeHintPipe = null;
     this.flagTopBonusGiven = false;
   },
 
@@ -573,8 +574,8 @@ const GAME = {
     }
   },
 
-  // 水管傳送判定：玩家站在水管上 → 關內高度調整（同關卡傳送到前方較低處）
-  // 或傳送到目標關卡（targetLevel）
+  // 水管傳送判定：玩家站在水管上 → 需「按下水管方向鍵」才會傳送（不再自動傳送）
+  // 關內高度調整（同關卡傳送到前方較低處）或傳送到目標關卡（targetLevel）
   checkPipe() {
     if (!this.player.onGround || this.pipeCooldown > 0) return;
     const p = this.player;
@@ -590,10 +591,26 @@ const GAME = {
     const pipe = LEVEL.getPipeAt(footCol, footRow);
     if (!pipe) return;
 
+    // 無目標＝出口水管，不觸發
+    if (pipe.targetLevel === undefined && pipe.targetCol === undefined) return;
+
+    // 水管方向：未指定 dir 則依目標位置推斷
+    const dir = pipe.dir || this.inferPipeDir(pipe);
+
+    // 站上新水管時提示要按哪個鍵（同一根只提示一次）
+    if (this.pipeHintPipe !== pipe) {
+      this.pipeHintPipe = pipe;
+      this.addFloatText('按 ' + this.pipeDirArrow(dir) + ' 進入水管', p.x - 24, p.y - 20);
+    }
+
+    // 必須「按下」方向鍵才傳送（消耗緩衝，避免按住走路誤觸）
+    if (!Input.consume(dir)) return;
+
     // 關內傳送（高度調整）：同一關卡、前方較低位置（非捷徑、不改關卡）
     if (pipe.targetLevel === undefined && pipe.targetCol !== undefined) {
       const W = CONFIG.TILE;
       this.pipeCooldown = 0.6; // 冷卻：避免落點又是水管時重複觸發
+      this.pipeHintPipe = null;
       this.addFloatText('水管傳送!', p.x, p.y - 16);
       // 關內水管通道：先淡出（玩家留在入口），全黑時移到出口水管頂再淡入
       this.state = 'transitioning';
@@ -608,8 +625,22 @@ const GAME = {
     }
 
     // 跨關卡傳送
-    if (pipe.targetLevel === undefined) return;
+    this.pipeHintPipe = null;
     this.startTransition(pipe.targetLevel);
+  },
+
+  // 推斷水管方向（未指定 dir 時）：依目標相對位置
+  inferPipeDir(pipe) {
+    if (pipe.targetCol !== undefined) {
+      if (pipe.targetCol > pipe.col) return 'right';
+      if (pipe.targetCol < pipe.col) return 'left';
+    }
+    return 'down';
+  },
+
+  // 方向鍵箭頭符號
+  pipeDirArrow(dir) {
+    return { left: '←', right: '→', up: '↑', down: '↓' }[dir] || '↓';
   },
 
   startTransition(targetLevel) {
@@ -913,6 +944,8 @@ const GAME = {
     this.renderBackground(ctx);
 
     this.renderTiles(ctx);
+    // 水管方向提示箭頭（畫在地磚之上、角色之下）
+    this.renderPipeHints(ctx);
     // 城堡關：弔掛火把（畫在地磚之上、角色之下）
     if (this.isCastleLevel()) this.renderCastleTorches(ctx);
     this.renderCoins(ctx);
@@ -1550,6 +1583,32 @@ const GAME = {
           this.renderPipeTile(ctx, x, y, col, row, W);
         }
       }
+    }
+  },
+
+  // 水管方向提示：在可傳灌水衛上方畫箭頭＋按鍵提示，讓玩家知道要按哪個方向鍵
+  renderPipeHints(ctx) {
+    const W = CONFIG.TILE;
+    for (const pipe of LEVEL.pipes) {
+      // 只畫有目標（可傳送）的水管；出口水管不畫
+      if (pipe.targetLevel === undefined && pipe.targetCol === undefined) continue;
+      const dir = pipe.dir || this.inferPipeDir(pipe);
+      const px = pipe.col * W - this.camX;
+      const py = pipe.row * W;
+      // 超出畫面不畫
+      if (px < -W * 2 || px > this.canvas.width + W) continue;
+      const cx = px + W;          // 2x2 水管水平中心
+      const cy = py - 12;         // 水管頂部上方
+      ctx.save();
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      const arrow = this.pipeDirArrow(dir);
+      ctx.strokeText(arrow, cx, cy);
+      ctx.fillText(arrow, cx, cy);
+      ctx.restore();
     }
   },
 
