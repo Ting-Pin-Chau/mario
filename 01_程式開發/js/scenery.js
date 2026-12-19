@@ -134,10 +134,19 @@ const Scenery = (() => {
     }
   }
 
-  function ridge(b,c,y,h,n,offset) {
+  function ridgeHeight(x,y,h,n,offset) {
+    const t=2*Math.PI*x/period;
+    return Math.round(y+h*(Math.sin(n*t+offset)+0.37*Math.cos((n+2)*t-offset)));
+  }
+
+  function ridge(b,c,y,h,n,offset,foundations=[]) {
     for (let x=0;x<period;x++) {
-      const t=2*Math.PI*x/period;
-      const top=Math.round(y+h*(Math.sin(n*t+offset)+0.37*Math.cos((n+2)*t-offset)));
+      let top=ridgeHeight(x,y,h,n,offset);
+      // 塔底整段貼齊草坡，兩側再逐漸接回原坡度。
+      for (const [center,base] of foundations) {
+        const d=Math.abs(x-center);
+        if (d<34) top=base+Math.round((top-base)*Math.max(0,d-16)/18);
+      }
       b.rect(c,x,top,1,height-top);
     }
   }
@@ -154,9 +163,11 @@ const Scenery = (() => {
     }
   }
 
-  const mills = [[347,171],[620,161]];
+  const millHill = [175,7,4,0];
+  const mills = [347,620].map(x=>[x,ridgeHeight(x,...millHill)-2]);
   function mill(b,x,y) {
-    const {rect,poly}=b;
+    const {rect,poly,oval}=b;
+    oval('#7ab96d',x+2,y+1,17,2);
     poly('#78aead',x-9,y-35,x+8,y-35,x+14,y,x-14,y);
     poly('#ffefbe',x-9,y-35,x+2,y-35,x+5,y,x-14,y);
     rect('#81bec4',x-6,y-17,4,6);
@@ -189,8 +200,8 @@ const Scenery = (() => {
       ridge(b,'#8cccda',154,18,5,1);
       ridge(b,'#67b6ba',168,22,4,3);
       ridge(b,'#61a8ac',174,16,6,1);
+      ridge(b,'#b7e68a',...millHill,mills);
       for(const [x,y] of mills) mill(b,x,y);
-      ridge(b,'#b7e68a',175,7,4,0);
       ridge(b,'#86cf84',183,10,4,0.6);
       ridge(b,'#68bbb1',191,7,4,1);
       return;

@@ -954,3 +954,21 @@ test('雲層、風車與窗火在暫停時保持原相位，重新開關卡時�
     assert.equal(g.fxTime,t);
   }
 });
+
+test('草原兩座風車的塔底整段緊貼同一層草坡', () => {
+  const grass=new Map(), base=new Map();
+  const {Scenery}=setup(null,{createElement() {
+    const canvas=sceneryCanvas();
+    canvas.getContext().fillRect=function(x,y,w) {
+      const color=this.fillStyle;
+      if (color==='#b7e68a') grass.set(x,y);
+      if (color==='#78aead' || color==='#ffefbe') {
+        for(let i=x;i<x+w;i++) base.set(i,Math.max(base.get(i) ?? 0,y+1));
+      }
+    };
+    return canvas;
+  }});
+  Scenery.draw({save() {}, restore() {}, drawImage() {}},0,0);
+  assert.equal([...base.keys()].filter(x=>!base.has(x-1)).length,2);
+  for (const [x,bottom] of base) assert.equal(bottom,grass.get(x),`第 ${x} 欄塔底離地`);
+});
