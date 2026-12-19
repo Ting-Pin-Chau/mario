@@ -20,6 +20,8 @@ class Player {
     this.flyBoostUsed = false;// 飛行帽：本次落地是否已用過上升助推（落地重置）
     this.starTimer = 0;       // 無敵星星：剩餘秒數（獨立計時，與形態無關）
     this.dead = false;
+    this.walkPhase = 0;
+    this.blinkClock = 0;
     // 初始為小形態
     this.w = P.SMALL_WIDTH;
     this.h = P.SMALL_HEIGHT;
@@ -103,6 +105,10 @@ class Player {
   }
 
   update(dt, input) {
+    this.blinkClock = (this.blinkClock + dt) % 3.8;
+    if (this.onGround && Math.abs(this.vx) > 20) {
+      this.walkPhase = (this.walkPhase + Math.abs(this.vx) * dt / 12) % 4;
+    } else this.walkPhase = 0;
     const P = CONFIG.PLAYER;
     const level = LEVEL;
 
@@ -291,57 +297,21 @@ class Player {
         Math.floor(this.invincible / CONFIG.PLAYER.INVINCIBLE_TIME * 6) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
 
-    // 選擇精靈圖
-    let imgName = 'marioStand';
-    if (!this.onGround) {
-      imgName = 'marioJump';
-    } else if (Math.abs(this.vx) > 20) {
-      // 跑步動畫：3 幀循環
-      const frame = Math.floor(performance.now() / 100) % 3;
-      imgName = ['marioRun1', 'marioRun2', 'marioRun3'][frame];
-    }
-
-    const img = ASSETS.get(imgName);
+    const running = Math.abs(this.vx) > 20;
+    const frame = [1, 2, 3, 2][Math.floor(this.walkPhase)];
+    const pose = !this.onGround ? 'marioJump' : running ? 'marioRun' + frame : 'marioStand';
+    const blink = this.onGround && !running && this.blinkClock > 3.68;
+    const img = PixelArt.sprite(pose, this.power, blink);
     if (img) {
-      // 繪製精靈圖（縮放至角色大小）
+      const w = this.w + 4;
+      const h = this.h + (running && this.onGround ? Math.round(Math.sin(this.walkPhase * Math.PI)) : 0);
+      if (this.onGround) PixelArt.shadow(ctx, x, y+this.h, this.w);
       ctx.save();
-      if (this.facing === -1) {
-        // 向左：翻轉
-        ctx.translate(x + this.w, y);
-        ctx.scale(-1, 1);
-        ctx.drawImage(img, 0, 0, this.w, this.h);
-      } else {
-        ctx.drawImage(img, x, y, this.w, this.h);
-      }
+      ctx.translate(x + this.w/2, y + this.h);
+      ctx.scale(this.facing, 1);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(img, -w/2, -h, w, h);
       ctx.restore();
-
-      // 能力色調疊加（火焰花＝橘紅光暈、冰凍花＝冰藍光暈、企鵝＝深藍身體＋白肚皮）
-      if (this.power === 'fire') {
-        ctx.save();
-        ctx.globalAlpha = 0.25;
-        ctx.fillStyle = '#ff7a1a';
-        ctx.fillRect(x, y, this.w, this.h);
-        ctx.restore();
-      } else if (this.power === 'ice') {
-        ctx.save();
-        ctx.globalAlpha = 0.25;
-        ctx.fillStyle = '#59c2e8';
-        ctx.fillRect(x, y, this.w, this.h);
-        ctx.restore();
-      } else if (this.power === 'penguin') {
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = '#1e3a5f';
-        ctx.fillRect(x, y, this.w, this.h);
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = '#f0f4f8';
-        ctx.fillRect(x + this.w * 0.22, y + this.h * 0.35, this.w * 0.56, this.h * 0.62);
-        ctx.restore();
-        // 橘色嘴巴（朝面向方向）
-        ctx.fillStyle = '#ff9f1a';
-        const beakX = this.facing === 1 ? x + this.w - 2 : x - 6;
-        ctx.fillRect(beakX, y + this.h * 0.22, 8, 5);
-      }
     } else {
       // 備用：佔位圖形（依能力變色）
       let body = '#e52521';
@@ -358,24 +328,18 @@ class Player {
       ctx.fillRect(eyeX, y + 12, 4, 6);
     }
 
-    // 飛行帽：棕色飛行帽＋風鏡（精靈圖與備用圖都套用的外掛圖形）
-    if (this.power === 'fly') {
-      ctx.fillStyle = '#8b5a2b';
-      ctx.fillRect(x + 2, y - 5, this.w - 4, 9);   // 帽頂
-      ctx.fillRect(x - 2, y + 2, this.w + 4, 3);   // 帽檐
-      ctx.fillStyle = '#cfe8ff';
-      ctx.fillRect(x + 3, y + 5, this.w - 6, 3);   // 風鏡
-    }
-
-    // 無敵星星：金色閃爍光環（獨立於形態）
+    // 星光沿輪廓環繞，讓表情與服裝保持可見。
     if (this.starTimer > 0) {
-      const flash = Math.floor(performance.now() / 100) % 2 === 0;
-      ctx.save();
-      ctx.globalAlpha = flash ? 0.6 : 0.3;
-      ctx.strokeStyle = '#ffd700';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x - 3, y - 3, this.w + 6, this.h + 6);
-      ctx.restore();
+      for (let i=0; i<5; i++) {
+        const angle = this.starTimer * 4 + i * Math.PI * 0.4;
+        const px = x + this.w/2 + Math.cos(angle) * (this.w/2+5);
+        const py = y + this.h/2 + Math.sin(angle) * (this.h/2+3);
+        ctx.fillStyle = '#ffb521';
+        ctx.fillRect(px-3,py-1,7,3);
+        ctx.fillRect(px-1,py-3,3,7);
+        ctx.fillStyle = '#fffeaf';
+        ctx.fillRect(px-1,py-1,3,3);
+      }
     }
 
     // 企鵝滑行：白色速度線（拖在身后）
@@ -396,7 +360,7 @@ class Player {
     // 蹬牆狀態提示（半透明藍色光暈）
     if (this.wallSliding) {
       ctx.fillStyle = 'rgba(100, 180, 255, 0.5)';
-      ctx.fillRect(x - 2, y - 2, this.w + 4, this.h + 4);
+      ctx.fillRect(x + (this.wallDir > 0 ? this.w : -3), y+4, 3, this.h-8);
     }
   }
 }

@@ -497,3 +497,93 @@ test('城堡火星、星星倒數、撞敵得分、暫停與恢復', () => {
   tick(300);
   assert.equal(p.starTimer, 0);
 });
+
+test('高刷新率下角色連續移動，不改寫物理位置，瞬移直接落在目的地', () => {
+  const {g} = setup();
+  g.startLevel(0);
+  const p = g.player;
+  g.viewX = 0;
+  const seen = [];
+  let offset = 0;
+  const ctx = { translate(x, y) { offset += y; } };
+  p.draw = (_, camera) => seen.push([p.x-camera, p.y+offset]);
+  g.snapshotMotion();
+  const {x,y} = p;
+  p.x += 3;
+  p.y -= 8;
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) g.drawActor(ctx,p,t);
+  assert.deepEqual(seen, [[x,y],[x+0.75,y-2],[x+1.5,y-4],[x+2.25,y-6],[x+3,y-8]]);
+  assert.deepEqual([p.x,p.y,offset], [x+3,y-8,0]);
+  p.x += 200;
+  g.drawActor(ctx,p,0.5);
+  assert.deepEqual(seen.at(-1), [p.x,p.y]);
+  p.x += 1200;
+  g.drawActor(ctx,p,1);
+  assert.equal(seen.length,6);
+});
+
+test('高解析度畫布不改變可視範圍，鏡頭停在實際地圖邊界', () => {
+  const {g,LEVEL,CONFIG} = setup();
+  g.startLevel(0);
+  g.canvas.getBoundingClientRect = () => ({width:2300});
+  let transform;
+  g.ctx = {setTransform(...args) { transform = args; }};
+  g.fitCanvas();
+  assert.deepEqual(transform,[2,0,0,2,0,0]);
+  assert.deepEqual([g.canvas.width,g.canvas.height],[1920,1024]);
+  g.player.x = LEVEL.width * CONFIG.TILE - 40;
+  g.updateCamera();
+  assert.equal(g.camX,LEVEL.width * CONFIG.TILE - 960);
+  g.canvas.getBoundingClientRect = () => ({width:500});
+  g.fitCanvas();
+  g.updateCamera();
+  assert.equal(g.camX,LEVEL.width * CONFIG.TILE - 960);
+  assert.deepEqual([g.canvas.width,g.canvas.height],[960,512]);
+});
+
+test('靜態選單只在內容改變時重繪，裝備切換、確認框與暫停重畫正常', () => {
+  const {g,save} = setup();
+  assert.ok(g.needsFrame());
+  assert.equal(g.needsFrame(),false);
+  g.enterShop();
+  assert.ok(g.needsFrame());
+  assert.equal(g.needsFrame(),false);
+  save.data.spaceSkill = !save.data.spaceSkill;
+  assert.ok(g.needsFrame());
+  g.shopConfirm = {choice:1};
+  assert.ok(g.needsFrame());
+  g.shopConfirm.choice = 0;
+  assert.ok(g.needsFrame());
+  g.startLevel(0);
+  assert.ok(g.needsFrame());
+  g.pause();
+  assert.ok(g.needsFrame());
+  g.drawPause = false;
+  assert.equal(g.needsFrame(),false);
+});
+
+test('地形快取限制範圍，畫面外區塊可回收，互動方塊逐幀更新', () => {
+  const {g,LEVEL} = setup();
+  g.startLevel(0);
+  g.pixelScale = 1;
+  let built = 0;
+  const types = [];
+  g.buildChunk = start => {
+    built++;
+    return {canvas:{},objects:start === 16 ? [{col:26,row:10}] : []};
+  };
+  g.renderBlock = (_,col,row) => types.push(LEVEL.tileAt(col,row).type);
+  const ctx = {drawImage() {}};
+  g.viewX = 0;
+  g.renderTiles(ctx);
+  const count = built;
+  LEVEL.bumpBlock(26,10);
+  g.renderTiles(ctx);
+  assert.equal(built,count);
+  assert.deepEqual(types,['question','used']);
+  for (g.viewX = 0; g.viewX < 4800; g.viewX += 70) g.renderTiles(ctx);
+  assert.ok(g.terrain.chunks.size <= 6);
+  assert.equal(g.terrain.chunks.has(0),false);
+  g.startLevel(0);
+  assert.equal(g.terrain,null);
+});

@@ -1,8 +1,8 @@
 * { box-sizing: border-box; }
 body { color: #bed0e7; margin: 0; background: #0b1327; font: 14px 'Microsoft JhengHei', sans-serif;
   min-height: 100dvh; display: grid; place-items: center; }
-main { width: min(96vw, 960px, calc((100dvh - 76px) * 1.875)); }
-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; box-shadow: 0 14px 75px #0006; }
+main { width: min(96vw, 1440px, calc((100dvh - 104px) * 1.875)); }
+canvas { display: block; width: 100%; height: auto; image-rendering: auto; box-shadow: 0 14px 75px #0006; }
 #help { margin-top: 10px; font-size: 13px; }
 nav, .audio-controls { display: flex; align-items: center; gap: 8px; }
 nav { margin-top: 10px; }

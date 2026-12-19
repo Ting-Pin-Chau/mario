@@ -75,6 +75,7 @@ class Enemy {
     }
 
     // 邊緣轉向：前方沒有地塊就轉彎（避免掉出平臺）
+    this.onGround = grounded;
     if (grounded) {
       const aheadX = this.vx > 0 ? this.x + this.w + 2 : this.x - 2;
       const col = Math.floor(aheadX / CONFIG.TILE);
@@ -138,9 +139,10 @@ class Goomba extends Enemy {
       // 行走動畫：2 幀循環
       const frame = Math.floor(performance.now() / 200) % 2;
       const imgName = frame === 0 ? 'goomba1' : 'goomba2';
-      const img = ASSETS.get(imgName);
+      const img = PixelArt.sprite(imgName);
 
       if (img) {
+        if (this.onGround) PixelArt.shadow(ctx, x, y + this.h, this.w);
         ctx.drawImage(img, x, y, this.w, this.h);
       } else {
         // 備用：佔位圖形
@@ -324,9 +326,10 @@ class Koopa extends Enemy {
       // 行走動畫：2 幀循環
       const frame = Math.floor(performance.now() / 200) % 2;
       const imgName = frame === 0 ? 'koopa1' : 'koopa2';
-      const img = ASSETS.get(imgName);
+      const img = PixelArt.sprite(imgName);
 
       if (img) {
+        if (this.onGround) PixelArt.shadow(ctx, x, y + this.h, this.w);
         // 根據移動方向翻轉
         ctx.save();
         if (this.vx < 0) {

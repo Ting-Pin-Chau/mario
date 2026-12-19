@@ -1,3 +1,4 @@
+const VIEW_W = 960, VIEW_H = 512;
 // 主題配色：每關地塊／磚塊的色調（theme 1 草原＝原始棕／綠，不做色調）
 // tint：疊加在 ground／brick 圖片上的色調（半透明覆蓋）；fallback：圖片載入失敗時的程序繪製色
 const THEMES = {
@@ -64,10 +65,69 @@ const GAME = {
   shopCursor: 0,              // 商店頁面游標位置（0~8）
   shopConfirm: null,          // 購買確認視窗（防呆：已有裝備時買新道具須再確認）
 
+  // 遊戲座標維持 960 × 512，只有畫布像素隨螢幕調整。
+  fitCanvas() {
+    const cssWidth = this.canvas.getBoundingClientRect().width;
+    const physical = cssWidth * (window.devicePixelRatio || 1);
+    const scale = Math.max(1, Math.min(2, Math.ceil(physical / VIEW_W * 8) / 8));
+    if (scale === this.pixelScale) return;
+    this.pixelScale = scale;
+    this.canvas.width = VIEW_W * scale;
+    this.canvas.height = VIEW_H * scale;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
+    this.drawPause = true;
+    this.lastMenu = null;
+  },
+
+  // 只記錄繪圖需要的上一個定步位置，不改動碰撞座標。
+  snapshotMotion() {
+    this.lastCamera = this.camX;
+    const remember = obj => {
+      obj.lastX = obj.x;
+      obj.lastY = obj.y;
+      obj.lastH = obj.h;
+    };
+    remember(this.player);
+    for (const list of [this.enemies, this.projectiles, this.mushrooms, this.flowers]) {
+      for (const actor of list) remember(actor);
+    }
+  },
+
+  drawActor(ctx, actor, alpha) {
+    const x = actor.x - this.viewX;
+    if (x < -80 || x > VIEW_W + 48) return;
+    // 瞬移、變身與出生直接使用本幀座標。
+    if (alpha < 1 && actor.lastH === actor.h &&
+        Math.abs(actor.lastX-actor.x) < 24 && Math.abs(actor.lastY-actor.y) < 24) {
+      const dx = (actor.lastX-actor.x) * (1-alpha);
+      const dy = (actor.lastY-actor.y) * (1-alpha);
+      if (dy) ctx.translate(0, dy);
+      actor.draw(ctx, this.viewX-dx);
+      if (dy) ctx.translate(0, -dy);
+    } else actor.draw(ctx, this.viewX);
+  },
+
+  // 靜止的選單僅在顯示內容改變時重畫。
+  needsFrame() {
+    if (this.state !== 'menu' && this.state !== 'shop') {
+      this.lastMenu = null;
+      return this.state !== 'paused' || this.drawPause;
+    }
+    const data = SAVE.data;
+    const key = [this.state, this.menuCursor, this.shopCursor, this.shopConfirm?.choice,
+      this.menuMsgTimer > 0 ? this.menuMsg : '', data.campaign, data.equipped, data.coins,
+      data.spaceSkill, data.best, data.unlocked, data.finished, SAVE.persistent].join('|');
+    if (this.lastMenu === key) return false;
+    this.lastMenu = key;
+    return true;
+  },
+
   init() {
     this.canvas = document.getElementById('game');
-    this.ctx = this.canvas.getContext('2d');
-    this.ctx.imageSmoothingEnabled = false; // 像素風格：關閉平滑縮放，畫面更清晰
+    this.ctx = this.canvas.getContext('2d', { alpha: false });
+    this.fitCanvas();
+    window.addEventListener('resize', () => this.fitCanvas());
     SAVE.load();
     Input.init();
     SOUND.controls();
@@ -97,11 +157,13 @@ const GAME = {
         const frame = (now) => {
           acc += Math.max(0, Math.min((now - last) / 1000, 0.1));
           last = now;
-          while (acc >= STEP) {
+          // 避免時間戳的浮點誤差造成同一幀漏跑、下一幀補跑兩次。
+          while (acc + 1e-8 >= STEP) {
+            if (this.state === 'playing') this.snapshotMotion();
             this.update(STEP);
-            acc -= STEP;
+            acc = Math.max(0, acc - STEP);
           }
-          if (this.state !== 'paused' || this.drawPause) this.render();
+          if (this.needsFrame()) this.render(this.state === 'playing' ? acc / STEP : 1);
           this.drawPause = false;
           requestAnimationFrame(frame);
         };
@@ -130,6 +192,8 @@ const GAME = {
     this.projectiles = [];
     this.flowers = [];
     this.camX = 0;
+    this.lastCamera = 0;
+    this.terrain = null;
     this.bumpAnims = [];
     this.popItems = [];
     this.bonusTime = SAVE.data.equipped === 'clock' ? 30 : 0;
@@ -168,6 +232,7 @@ const GAME = {
       if (Input.consume('menu')) this.enterMenu();
       else if (Input.consume('pause')) {
         this.state = this.beforePause;
+        this.snapshotMotion();
         Input.buffer = {};
         SOUND.resumeMusic();
       }
@@ -219,6 +284,7 @@ const GAME = {
           p.sliding = false;
           p.onGround = true;
           this.updateCamera();
+          this.snapshotMotion();
         }
         this.transitionPhase = 'fadein';
         this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
@@ -567,7 +633,7 @@ const GAME = {
       const alpha = Math.max(0, d.life / 0.6);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = '#b5651d';
-      ctx.fillRect(d.x - d.size / 2 - this.camX, d.y - d.size / 2, d.size, d.size);
+      ctx.fillRect(d.x - d.size / 2 - this.viewX, d.y - d.size / 2, d.size, d.size);
       ctx.globalAlpha = 1;
     }
   },
@@ -858,8 +924,8 @@ const GAME = {
   },
 
   updateCamera() {
-    const target = this.player.x + this.player.w / 2 - this.canvas.width / 2;
-    this.camX = Math.max(0, Math.min(target, LEVEL.width * CONFIG.TILE - this.canvas.width));
+    const target = this.player.x + this.player.w / 2 - VIEW_W / 2;
+    this.camX = Math.max(0, Math.min(target, LEVEL.width * CONFIG.TILE - VIEW_W));
   },
 
   addFloatText(text, x, y) {
@@ -906,8 +972,12 @@ const GAME = {
     this.popItems = this.popItems.filter(i => i.timer < 0.5);
   },
 
-  render() {
+  render(alpha = 1) {
     const ctx = this.ctx;
+    this.viewX = this.camX;
+    if (alpha < 1 && Math.abs(this.lastCamera - this.camX) < 24) {
+      this.viewX += (this.lastCamera - this.camX) * (1 - alpha);
+    }
 
     // 主選單：關卡選擇＋商店入口
     if (this.state === 'menu') {
@@ -931,11 +1001,10 @@ const GAME = {
     this.renderCoins(ctx);
     this.renderPopItems(ctx);
     this.renderFlag(ctx);
-    for (const f of this.flowers) f.draw(ctx, this.camX);
-    for (const m of this.mushrooms) m.draw(ctx, this.camX);
-    for (const p of this.projectiles) p.draw(ctx, this.camX);
-    for (const e of this.enemies) e.draw(ctx, this.camX);
-    this.player.draw(ctx, this.camX);
+    for (const list of [this.flowers, this.mushrooms, this.projectiles, this.enemies]) {
+      for (const actor of list) this.drawActor(ctx, actor, alpha);
+    }
+    this.drawActor(ctx, this.player, alpha);
     this.renderDebris(ctx);
     this.renderFloatTexts(ctx);
     // 城堡關：暗角漸暈＋血紅脈動＋餘燼粒子（蓋在角色上、HUD 下）
@@ -951,7 +1020,7 @@ const GAME = {
         ? 1 - (this.transitionTimer / CONFIG.PIPE.TRANSITION_TIME)
         : this.transitionTimer / CONFIG.PIPE.TRANSITION_TIME;
       ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
     if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', `得分 ${this.score}　空白鍵重試　／　Esc 返回選單`);
@@ -967,7 +1036,26 @@ const GAME = {
   renderMenu(ctx) {
     const selected = this.menuCursor;
     const preview = Math.min(selected, 4);
-    this.landscape(ctx, preview, 0);
+    Scenery.draw(ctx, preview, 0);
+    // 放大預覽裝備，與關內角色共用同一張快取圖。
+    const power = SAVE.data.equipped;
+    const costume = ['ice', 'fire', 'penguin', 'fly'].includes(power) ? power : 'small';
+    const hero = PixelArt.sprite('marioStand', costume);
+    if (hero) {
+      const rock = getTintedImg('ground', LEVELS[preview].theme || 1);
+      if (rock) {
+        for (let i=0; i<4; i++) ctx.drawImage(rock, 48+32*i, 330, 32, 32);
+        for (let i=0; i<2; i++) ctx.drawImage(rock, 80+32*i, 362, 32, 24);
+        ctx.fillStyle = '#21133057';
+        ctx.fillRect(80,362,64,5);
+        ctx.fillStyle = ['#55ba38','#ef9b3e','#86caec','#b5a4ed','#ca563d'][preview];
+        ctx.fillRect(46,325,132,9);
+        ctx.fillStyle = ['#c7f966','#ffe685','#f2ffff','#fff4ff','#ffb856'][preview];
+        ctx.fillRect(46,325,132,3);
+      }
+      PixelArt.shadow(ctx, 68, 326, 88);
+      ctx.drawImage(hero, 60, 150, 104, 176);
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#142342';
     ctx.fillRect(226, 29, 508, 451);
@@ -1006,8 +1094,8 @@ const GAME = {
   },
 
   renderShop(ctx) {
-    const w = this.canvas.width, h = this.canvas.height;
-    this.landscape(ctx, 4, 0);
+    const w = VIEW_W, h = VIEW_H;
+    Scenery.draw(ctx, 4, 0);
     ctx.fillStyle = 'rgba(12, 22, 50, 0.78)';
     ctx.fillRect(0, 0, w, h);
     ctx.textAlign = 'center';
@@ -1235,61 +1323,13 @@ const GAME = {
     }
   },
 
-  landscape(ctx, index, camera) {
-    const gradient = ctx.createLinearGradient(0, 0, 0, 480);
-    gradient.addColorStop(0, LEVELS[index].skyColor);
-    gradient.addColorStop(1, ['#c5f4fe', '#ffe7a3', '#f0fcff', '#ffd5db', '#ef826e'][index]);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 960, 512);
-    ctx.fillStyle = '#fff3bf';
-    ctx.beginPath();
-    ctx.arc(805, 107, 43, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 6; i++) {
-      const x = i * 230 - (camera * 0.16 % 230) - 80;
-      const y = 75 + ((i + Math.floor(camera * 0.16 / 230)) % 3) * 51;
-      if (index !== 4) {
-        ctx.fillStyle = '#ffffffb3';
-        ctx.beginPath();
-        ctx.roundRect(x, y + 9, 134, 22, 11);
-        ctx.roundRect(x + 20, y - 4, 49, 27, 13);
-        ctx.roundRect(x + 50, y - 16, 54, 43, 21);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#ffdf9c';
-        for (let j = 0; j < 8; j++) ctx.fillRect(x + 26 * j, 62 + ((j * 71 + i * 43) % 142), 3, 3);
-      }
-    }
-    for (const layer of [0, 1]) {
-      ctx.fillStyle = ['#519886', '#ce7843', '#5e9dcc', '#7960a9', '#392750'][index];
-      ctx.globalAlpha = layer ? 0.68 : 0.38;
-      const offset = camera * (0.2 + 0.18 * layer) + layer * 91;
-      for (let i = 0; i < 8; i++) {
-        const x = i * 180 - offset % 180 - 180;
-        const y = 236 + layer * 82 + ((i + Math.floor(offset / 180)) % 3) * 34;
-        if (index === 4) {
-          ctx.fillRect(x, y, 96, 512 - y);
-          for (let b = 0; b < 4; b++) ctx.fillRect(x + 26 * b, y - 18, 18, 18);
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(x - 90, 512);
-          if (index === 2) ctx.lineTo(x + 90, y);
-          else ctx.quadraticCurveTo(x + 90, y - 160, x + 270, 512);
-          ctx.lineTo(x + 270, 512);
-          ctx.fill();
-        }
-      }
-    }
-    ctx.globalAlpha = 1;
-  },
-
   renderBackground(ctx) {
     if (this.isCastleLevel()) {
       ctx.fillStyle = LEVEL.getSkyColor();
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       this.renderCastleBackground(ctx);
     } else {
-      this.landscape(ctx, this.currentLevel, this.camX);
+      Scenery.draw(ctx, this.currentLevel, this.viewX, this.pixelScale);
     }
   },
 
@@ -1300,18 +1340,18 @@ const GAME = {
 
   // 城堡背景：兩層視差尖塔剪影＋微弱窗火（城堡深處的恐懼感）
   renderCastleBackground(ctx) {
-    const h = this.canvas.height;
+    const h = VIEW_H;
     const layers = [
       { parallax: 0.15, spacing: 340, color: '#251a33', hMin: 110, hVar: 60 },
       { parallax: 0.35, spacing: 260, color: '#191024', hMin: 70,  hVar: 50 },
     ];
     for (const L of layers) {
-      const distance = this.camX * L.parallax;
+      const distance = this.viewX * L.parallax;
       const off = distance % L.spacing;
-      const count = Math.ceil(this.canvas.width / L.spacing) + 2;
+      const count = Math.ceil(VIEW_W / L.spacing) + 2;
       for (let i = -1; i < count; i++) {
         const sx = i * L.spacing - off;
-        if (sx < -160 || sx > this.canvas.width + 60) continue;
+        if (sx < -160 || sx > VIEW_W + 60) continue;
         const idx = (i + Math.floor(distance / L.spacing) + 5) % 5; // 以索引決定固定變化
         const th = L.hMin + ((idx * 37) % 5) * (L.hVar / 5);
         const top = h - th;
@@ -1347,7 +1387,7 @@ const GAME = {
       const levelH = LEVEL.height * CONFIG.TILE;
       this.castleParticles.push({
         kind: isEmber ? 'ember' : 'ash',
-        x: this.camX + Math.random() * this.canvas.width,
+        x: this.camX + Math.random() * VIEW_W,
         y: isEmber ? levelH - 20 - Math.random() * 90 : Math.random() * levelH * 0.75,
         vx: (Math.random() - 0.5) * 14,
         vy: isEmber ? -(22 + Math.random() * 34) : 12 + Math.random() * 16,
@@ -1390,8 +1430,8 @@ const GAME = {
     this.ensureCastleTorches();
     const t = this.fxTime;
     for (const torch of this.castleTorches) {
-      const x = torch.x - this.camX;
-      if (x < -60 || x > this.canvas.width + 60) continue;
+      const x = torch.x - this.viewX;
+      if (x < -60 || x > VIEW_W + 60) continue;
       const yTop = torch.y;
       // 鐵鏈
       ctx.strokeStyle = '#3a3a48';
@@ -1429,7 +1469,7 @@ const GAME = {
 
   // 暗角漸暈＋血紅邊緣脈動：心跳式「呼吸」，製造王關壓迫感
   renderCastleVignette(ctx) {
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = VIEW_W, h = VIEW_H;
     const pulse = 0.5 + 0.5 * Math.sin(this.fxTime * 1.5);
     // 黑色暗角
     let g = ctx.createRadialGradient(w / 2, h / 2, h * 0.32, w / 2, h / 2, h * 0.92);
@@ -1448,8 +1488,8 @@ const GAME = {
   // 環境粒子繪製：餘燼亮橘隨上升淡出、灰燼灰白緩落
   renderCastleParticles(ctx) {
     for (const p of this.castleParticles) {
-      const x = p.x - this.camX;
-      if (x < -8 || x > this.canvas.width + 8) continue;
+      const x = p.x - this.viewX;
+      if (x < -8 || x > VIEW_W + 8) continue;
       const a = Math.max(0, 1 - p.life / p.maxLife);
       if (p.kind === 'ember') {
         ctx.fillStyle = `rgba(255, ${110 + Math.floor(100 * a)}, 30, ${0.85 * a})`;
@@ -1461,37 +1501,59 @@ const GAME = {
     }
   },
 
+  // 每 16 欄合成一張靜態地形圖。可互動方塊始終從目前關卡讀取。
   renderTiles(ctx) {
     const W = CONFIG.TILE;
-    const c0 = Math.floor(this.camX / W);
-    const c1 = Math.min(LEVEL.width - 1, Math.ceil((this.camX + this.canvas.width) / W));
-    const theme = (LEVELS[LEVEL.currentIndex] || {}).theme || 1;
+    const width = 16 * W;
+    const first = Math.max(0, Math.floor((this.viewX - 2*W - 3) / width));
+    const end = Math.ceil((this.viewX + VIEW_W+3) / width);
+    if (!this.terrain || this.terrain.grid !== LEVEL.grid) {
+      this.terrain = {grid: LEVEL.grid, chunks: new Map()};
+    }
+    const chunks = this.terrain.chunks;
+    const offset = Math.round(this.viewX*this.pixelScale) / this.pixelScale;
+    for (let i = first; i < end; i++) {
+      if (!chunks.has(i)) chunks.set(i, this.buildChunk(i * 16, width));
+      const {canvas} = chunks.get(i);
+      ctx.drawImage(canvas, i*width - offset, 0);
+    }
+    // 先畫完地形再畫突出格線的管口，避免被相鄰區塊蓋掉。
+    for (let i = first; i < end; i++) {
+      for (const {col, row} of chunks.get(i).objects) {
+        const x = col * W - this.viewX;
+        if (x >= -2*W-3 && x < VIEW_W+3) this.renderBlock(ctx, col, row, x, row*W, W);
+      }
+    }
+    for (const i of chunks.keys()) {
+      if (i < first-1 || i > end) chunks.delete(i);
+    }
+  },
+
+  buildChunk(start, width) {
+    const W = CONFIG.TILE;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = VIEW_H;
+    const ctx = canvas.getContext('2d');
+    const objects = [];
+    const theme = LEVELS[LEVEL.currentIndex].theme || 1;
     const th = THEMES[theme] || THEMES[1];
     const groundImg = getTintedImg('ground', theme);
     const brickImg = getTintedImg('brick', theme);
-    const questionImg = ASSETS.get('question');
-    const usedImg = ASSETS.get('used');
-
-    for (let row = 0; row < LEVEL.height; row++) {
-      for (let col = c0; col <= c1; col++) {
+    const rims = [
+      ['#34502b','#449f39','#94da42','#ddff85'], ['#aa542a','#ed9637','#ffca5d','#fff3ab'],
+      ['#488ab9','#60c1e7','#aff4ff','#fff'], ['#7e72b8','#a699ea','#f2e4ff','#fff'],
+      ['#281d41','#713747','#df5840','#ffbf63']
+    ][this.currentLevel];
+    for (let col=start; col<Math.min(start+16, LEVEL.width); col++) {
+      for (let row=0; row<LEVEL.height; row++) {
         const t = LEVEL.tileAt(col, row);
-        let x = col * W - this.camX, y = row * W;
-
-        // 頂起動畫：向上偏移
-        let wobbleBrick = false;
-        if (t.type === 'bumping') {
-          const anim = this.bumpAnims.find(a => a.col === col && a.row === row);
-          if (anim) {
-            // 0~0.15 秒上升，0.15~0.3 秒下降
-            const progress = anim.timer / 0.3;
-            const offset = progress < 0.5
-              ? -12 * (progress / 0.5)
-              : -12 * (1 - (progress - 0.5) / 0.5);
-            y += offset;
-            wobbleBrick = anim.revert === 'brick'; // 磚塊晃動動畫：仍畫磚塊
-          }
+        if (t.type === 'empty') continue;
+        if (t.type !== 'solid' && t.type !== 'snow') {
+          objects.push({col, row});
+          continue;
         }
-
+        const x = (col-start)*W, y = row*W;
         if (t.type === 'solid') {
           // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質
           const isGround = row >= LEVEL.height - 2;
@@ -1513,23 +1575,6 @@ const GAME = {
             ctx.fillStyle = th.fallbackTop;
             ctx.fillRect(x + 2, y + 2, W - 4, 6);
           }
-        } else if (t.type === 'brick' || wobbleBrick) {
-          // 可破壞磚塊：磚塊圖＋紅色調（與浮空平台區隔，提示「可撞碎」）
-          if (brickImg) {
-            ctx.drawImage(brickImg, x, y, W, W);
-            ctx.globalAlpha = 0.30;
-            ctx.fillStyle = '#c0392b';
-            ctx.fillRect(x, y, W, W);
-            ctx.globalAlpha = 1;
-          } else {
-            ctx.fillStyle = '#b03a2e';
-            ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = '#d35445';
-            ctx.fillRect(x + 2, y + 2, W - 4, 6);
-            ctx.strokeStyle = '#7b241c';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x + 1, y + 1, W - 2, W - 2);
-          }
         } else if (t.type === 'snow') {
           // 雪地塊：白雪＋藍影（企鵝滑行判定地塊）
           ctx.fillStyle = '#e8f4fc';
@@ -1545,42 +1590,109 @@ const GAME = {
           ctx.strokeStyle = '#a8c8e0';
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, W - 1, W - 1);
-        } else if (t.type === 'question' || t.type === 'bumping') {
-          // 問號塊：黃色（維持經典顏色）
-          if (questionImg) {
-            ctx.drawImage(questionImg, x, y, W, W);
-          } else {
-            ctx.fillStyle = '#ffb42c';
-            ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = '#7a4a00';
-            ctx.font = 'bold 20px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('?', x + W / 2, y + W - 8);
+        }
+        if (LEVEL.tileAt(col,row-1).type !== t.type) {
+          const depth = row >= LEVEL.height-2 ? 7 : 3;
+          ctx.fillStyle = '#26113440';
+          ctx.fillRect(x,y+depth,W,3);
+          ctx.fillStyle = rims[0];
+          ctx.fillRect(x,y,W,depth+1);
+          ctx.fillStyle = rims[1];
+          ctx.fillRect(x,y,W,depth);
+          ctx.fillStyle = rims[2];
+          ctx.fillRect(x,y,W,Math.ceil(depth*0.6));
+          ctx.fillStyle = rims[3];
+          ctx.fillRect(x,y,W,1);
+          if (depth === 7) {
+            for (let j=0; j<4; j++) {
+              const h = (col*7+j*5)%3 + 1;
+              ctx.fillStyle = rims[1];
+              ctx.fillRect(x+8*j+2,y+5,4,h+1);
+              ctx.fillStyle = rims[3];
+              ctx.fillRect(x+8*j+3,y+2,h,1);
+              if (!this.currentLevel) {
+                ctx.fillStyle = rims[2];
+                ctx.fillRect(x+8*j+5,y-h,2,h);
+              }
+            }
           }
-        } else if (t.type === 'fireBlock' || t.type === 'iceBlock') {
-          // 火焰花塊／冰凍花塊：也顯示為黃色問號塊（經典瑪利歐風格）
-          if (questionImg) {
-            ctx.drawImage(questionImg, x, y, W, W);
-          } else {
-            ctx.fillStyle = '#ffb42c';
-            ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = '#7a4a00';
-            ctx.font = 'bold 20px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('?', x + W / 2, y + W - 8);
-          }
-        } else if (t.type === 'used') {
-          if (usedImg) {
-            ctx.drawImage(usedImg, x, y, W, W);
-          } else {
-            ctx.fillStyle = '#8a6d3b';
-            ctx.fillRect(x, y, W, W);
-          }
-        } else if (t.type === 'pipe') {
-          // 水管：綠色圓柱
-          this.renderPipeTile(ctx, x, y, col, row, W);
         }
       }
+    }
+    return {canvas, objects};
+  },
+
+  renderBlock(ctx, col, row, x, y, W) {
+    const t = LEVEL.tileAt(col, row);
+    const questionImg = ASSETS.get('question');
+    const usedImg = ASSETS.get('used');
+    const brickImg = getTintedImg('brick', LEVELS[LEVEL.currentIndex].theme || 1);
+    // 頂起動畫：向上偏移
+    let wobbleBrick = false;
+    if (t.type === 'bumping') {
+      const anim = this.bumpAnims.find(a => a.col === col && a.row === row);
+      if (anim) {
+        // 0~0.15 秒上升，0.15~0.3 秒下降
+        const progress = anim.timer / 0.3;
+        const offset = progress < 0.5
+          ? -12 * (progress / 0.5)
+          : -12 * (1 - (progress - 0.5) / 0.5);
+        y += offset;
+        wobbleBrick = anim.revert === 'brick'; // 磚塊晃動動畫：仍畫磚塊
+      }
+    }
+
+    if (t.type === 'brick' || wobbleBrick) {
+      // 可破壞磚塊：磚塊圖＋紅色調（與浮空平台區隔，提示「可撞碎」）
+      if (brickImg) {
+        ctx.drawImage(brickImg, x, y, W, W);
+        ctx.globalAlpha = 0.30;
+        ctx.fillStyle = '#c0392b';
+        ctx.fillRect(x, y, W, W);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = '#b03a2e';
+        ctx.fillRect(x, y, W, W);
+        ctx.fillStyle = '#d35445';
+        ctx.fillRect(x + 2, y + 2, W - 4, 6);
+        ctx.strokeStyle = '#7b241c';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, W - 2, W - 2);
+      }
+    } else if (t.type === 'question' || t.type === 'bumping') {
+      // 問號塊：黃色（維持經典顏色）
+      if (questionImg) {
+        ctx.drawImage(questionImg, x, y, W, W);
+      } else {
+        ctx.fillStyle = '#ffb42c';
+        ctx.fillRect(x, y, W, W);
+        ctx.fillStyle = '#7a4a00';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('?', x + W / 2, y + W - 8);
+      }
+    } else if (t.type === 'fireBlock' || t.type === 'iceBlock') {
+      // 火焰花塊／冰凍花塊：也顯示為黃色問號塊（經典瑪利歐風格）
+      if (questionImg) {
+        ctx.drawImage(questionImg, x, y, W, W);
+      } else {
+        ctx.fillStyle = '#ffb42c';
+        ctx.fillRect(x, y, W, W);
+        ctx.fillStyle = '#7a4a00';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('?', x + W / 2, y + W - 8);
+      }
+    } else if (t.type === 'used') {
+      if (usedImg) {
+        ctx.drawImage(usedImg, x, y, W, W);
+      } else {
+        ctx.fillStyle = '#8a6d3b';
+        ctx.fillRect(x, y, W, W);
+      }
+    } else if (t.type === 'pipe') {
+      // 水管：綠色圓柱
+      this.renderPipeTile(ctx, x, y, col, row, W);
     }
   },
 
@@ -1591,10 +1703,10 @@ const GAME = {
       // 只畫有目標（可傳送）的水管；出口水管不畫
       if (!this.pipeDestination(pipe)) continue;
       const dir = pipe.dir || 'down';
-      const px = pipe.col * W - this.camX;
+      const px = pipe.col * W - this.viewX;
       const py = pipe.row * W;
       // 超出畫面不畫
-      if (px < -W * 3 || px > this.canvas.width + W) continue;
+      if (px < -W * 3 || px > VIEW_W + W) continue;
 
       // 指示牌位置：水管左側，柱子插在水管底部（地面）
       const groundY = py + 2 * W;               // 水管底部＝地面
@@ -1655,21 +1767,26 @@ const GAME = {
   },
 
   renderPipeTile(ctx, x, y, col, row, W) {
-    // 水管主體
-    ctx.fillStyle = '#2e8b57';
-    ctx.fillRect(x, y, W, W);
-    // 水管高光
-    ctx.fillStyle = '#3cb371';
-    ctx.fillRect(x + 2, y, 6, W);
-    // 水管頂部（如果上面沒有水管格）
-    const above = LEVEL.tileAt(col, row - 1);
-    if (above.type !== 'pipe') {
-      // 頂部邊緣
-      ctx.fillStyle = '#228b22';
-      ctx.fillRect(x - 2, y, W + 4, 8);
-      ctx.fillStyle = '#2e8b57';
-      ctx.fillRect(x, y + 2, W, 6);
-    }
+    const pipe = LEVEL.getPipeAt(col, row);
+    if (!pipe || pipe.col !== col || pipe.row !== row) return;
+    const tube = (left, top, width, height) => {
+      const shine = ctx.createLinearGradient(left, 0, left+width, 0);
+      for (const [p,c] of [[0,'#10543f'],[0.16,'#26ad65'],[0.3,'#85ea81'],[0.45,'#38c768'],
+                           [0.72,'#14985d'],[0.93,'#0e624d'],[1,'#20916a']]) shine.addColorStop(p,c);
+      ctx.fillStyle = '#123c3e';
+      ctx.fillRect(left,top,width,height);
+      ctx.fillStyle = shine;
+      ctx.fillRect(left+2,top+2,width-4,height-2);
+      ctx.fillStyle = '#dcffc993';
+      ctx.fillRect(left+width*0.2,top+2,3,height-2);
+      ctx.fillRect(left+2,top+2,width-4,2);
+    };
+    tube(x, y+8, 2*W, 2*W-8);
+    ctx.fillStyle = '#06243863';
+    ctx.fillRect(x,y+12,2*W,6);
+    tube(x-2, y, 2*W+4, 13);
+    ctx.fillStyle = '#0a433f';
+    ctx.fillRect(x-2,y+12,2*W+4,2);
   },
 
   renderCoins(ctx) {
@@ -1681,13 +1798,13 @@ const GAME = {
 
     for (const c of LEVEL.coins) {
       if (c.taken) continue;
-      if (c.x + c.w < this.camX || c.x > this.camX + this.canvas.width) continue;
+      if (c.x + c.w < this.viewX || c.x > this.viewX + VIEW_W) continue;
       if (coinImg) {
-        ctx.drawImage(coinImg, c.x - this.camX, c.y, c.w, c.h);
+        ctx.drawImage(coinImg, c.x - this.viewX, c.y, c.w, c.h);
       } else {
         ctx.fillStyle = '#ffd700';
         ctx.beginPath();
-        ctx.ellipse(c.x + c.w / 2 - this.camX, c.y + c.h / 2, c.w / 2, c.h / 2, 0, 0, Math.PI * 2);
+        ctx.ellipse(c.x + c.w / 2 - this.viewX, c.y + c.h / 2, c.w / 2, c.h / 2, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#b8860b';
         ctx.lineWidth = 2;
@@ -1705,11 +1822,11 @@ const GAME = {
     for (const item of this.popItems) {
       if (item.type === 'coin') {
         if (coinImg) {
-          ctx.drawImage(coinImg, item.x - this.camX, item.y, 24, 24);
+          ctx.drawImage(coinImg, item.x - this.viewX, item.y, 24, 24);
         } else {
           ctx.fillStyle = '#ffd700';
           ctx.beginPath();
-          ctx.ellipse(item.x + 8 - this.camX, item.y + 8, 8, 8, 0, 0, Math.PI * 2);
+          ctx.ellipse(item.x + 8 - this.viewX, item.y + 8, 8, 8, 0, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1720,7 +1837,7 @@ const GAME = {
     if (!LEVEL.flag) return;
     const f = LEVEL.flag;
     const W = CONFIG.TILE;
-    const x = f.col * W + 14 - this.camX;
+    const x = f.col * W + 14 - this.viewX;
     const topY = (f.row - 7) * W;
     // 桿
     ctx.fillStyle = '#d0d0d0';
@@ -1748,7 +1865,7 @@ const GAME = {
     ctx.textAlign = 'center';
     for (const t of this.floatTexts) {
       ctx.globalAlpha = Math.max(0, t.life / 0.8);
-      ctx.fillText(t.text, t.x - this.camX, t.y);
+      ctx.fillText(t.text, t.x - this.viewX, t.y);
     }
     ctx.globalAlpha = 1;
   },
@@ -1791,13 +1908,13 @@ const GAME = {
 
   renderOverlay(ctx, title, subtitle) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 48px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(title, this.canvas.width / 2, this.canvas.height / 2 - 20);
+    ctx.fillText(title, VIEW_W / 2, VIEW_H / 2 - 20);
     ctx.font = '22px sans-serif';
-    ctx.fillText(subtitle, this.canvas.width / 2, this.canvas.height / 2 + 30);
+    ctx.fillText(subtitle, VIEW_W / 2, VIEW_H / 2 + 30);
     ctx.textAlign = 'left';
   }
 };

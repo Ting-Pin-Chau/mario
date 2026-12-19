@@ -56,6 +56,8 @@
   <script src="js/input.js"></script>
   <script src="js/level.js"></script>
   <script src="js/projectile.js"></script>
+  <script src="js/scenery.js"></script>
+  <script src="js/pixel-art.js"></script>
   <script src="js/player.js"></script>
   <script src="js/enemies.js"></script>
   <script src="js/game.js"></script>
@@ -67,7 +69,7 @@
       toggle.textContent = collapsed ? '展開 ▾' : '收合 ▴';
       toggle.setAttribute('aria-expanded', String(!collapsed));
     }
-    setHelpCollapsed(matchMedia('(max-height: 740px), (max-width: 740px), (any-pointer: coarse)').matches);
+    setHelpCollapsed(matchMedia('(max-height: 1020px), (max-width: 740px), (any-pointer: coarse)').matches);
     toggle.addEventListener('click', () => {
       setHelpCollapsed(!help.classList.contains('collapsed'));
       toggle.blur();
