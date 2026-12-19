@@ -98,7 +98,7 @@ function buildStage(spec) {
     if (grid[13][x] === ' ' && grid[14][x] === '#') grid[13][x] = 'o';
   }
   const [col, exit] = spec.pipe;
-  const pipes = [{ col, row: 12, exit }, { col: exit, row: 12 }];
+  const pipes = [{ col, row: 12, exit }, { col: exit, row: 12, next: true }];
   return { ...spec, map: grid.map(row => row.join('')), items, pipes };
 }
 
@@ -138,10 +138,10 @@ const CHALLENGE = [
     name: '沙漠',
     skyColor: '#e8c878',
     theme: 2,
-    special: 'fire',
+    special: 'ice',    // 本關特殊道具：冰凍花（吃到後可發射冰球）
     items: [
       { col: 6,   row: 10, kind: 'mushroom' },
-      { col: 49,  row: 10, kind: 'special' },
+      { col: 48,  row: 10, kind: 'special' },
       { col: 128, row: 10, kind: 'mushroom' },
       { col: 166, row: 10, kind: 'special' }
     ],
@@ -156,14 +156,17 @@ const CHALLENGE = [
       '                                                                                                                                                                                     ###',
       '                                                                                                                                                                                ooooooo#',
       '                                                                                      oooo                                                                                         #####',
-      '      ?               oooo                       ?                                    ####                    BBBBB  BBBB       ?                                     ?           ######',
+      '      ?               oooo                      ?                                     ####                    BBBBB  BBBB       ?                                     ?           ######',
       '                      ####                        ooo                               ########                                                                                     #######',
       '                    ########                      ######                          ############                 ooooooooo                                                        ########',
       '   P              ############          G         ######                G       ################    G   G                           T            G    G         T              #########  F',
       '########################################################            ##########################################################################################################################',
       '########################################################            ##########################################################################################################################'
     ],
-    pipes: [{ col: 53, row: 10, targetCol: 69, targetRow: 14 }]  // 高平台水管→傳送到坑洞對側（關內高度調整）
+    pipes: [
+      { col: 53, row: 10, targetCol: 69, targetRow: 12, dir: 'down' },  // 入口水管（往下進）→按↓傳送到坑洞對側的出口水管頂
+      { col: 69, row: 12 }                                  // 出口水管：玩家從這裡冒出來（無 target，不會重複觸發）
+    ]
   },
   {
     name: '雪地',
@@ -238,7 +241,34 @@ const CHALLENGE = [
       { col: 8,   row: 10, kind: 'mushroom' },
       { col: 50,  row: 8,  kind: 'special' },
       { col: 140, row: 7,  kind: 'mushroom' },
-      { col: 210, row: 6,  kind: 'special' }
+      { col: 178, row: 10, kind: 'special' }
+    ],
+    // 怪物配置：配合無敵星星出現，吃到星星後可一路衝殺（與地圖 G/T 字元並存）
+    enemies: [
+      // 第一顆星星（col 50）周圍：先少量暖場，吃到星星後右側密集連殺
+      { col: 45,  row: 13, type: 'goomba' },
+      { col: 48,  row: 13, type: 'koopa' },
+      { col: 53,  row: 13, type: 'goomba' },
+      { col: 55,  row: 13, type: 'koopa' },
+      { col: 57,  row: 13, type: 'goomba' },
+      { col: 59,  row: 13, type: 'koopa' },
+      { col: 62,  row: 13, type: 'goomba' },
+      { col: 64,  row: 13, type: 'koopa' },
+      { col: 66,  row: 13, type: 'goomba' },
+      { col: 68,  row: 13, type: 'koopa' },
+      { col: 72,  row: 13, type: 'goomba' },
+      { col: 74,  row: 13, type: 'koopa' },
+      // 第二顆星星（col 178）周圍：左側暖場，吃到星星後往旗幟方向密集連殺
+      { col: 193, row: 13, type: 'goomba' },
+      { col: 197, row: 13, type: 'koopa' },
+      { col: 203, row: 13, type: 'goomba' },
+      { col: 212, row: 13, type: 'goomba' },
+      { col: 214, row: 13, type: 'koopa' },
+      { col: 216, row: 13, type: 'goomba' },
+      { col: 218, row: 13, type: 'koopa' },
+      { col: 220, row: 13, type: 'goomba' },
+      { col: 222, row: 13, type: 'koopa' },
+      { col: 224, row: 13, type: 'goomba' }
     ],
     map: [
       '',
@@ -247,14 +277,14 @@ const CHALLENGE = [
       '##########################################################################################################################################################################################################################',
       '',
       '',
-      '                                                                                                                                                                                                                  ?',
+      '                                                                                                                                                                                                                   ',
       '                                                                                                                                            ?',
       '                                                  ?',
       '                                                                                               oo                                                                                                               ooooo',
-      '        ?           BBBBB                                   oo                                 ##                     BBBBB       ##      ooooo                                                                 #####',
-      '                                                ooooo       ##                                 ##                                 ##      #####                      ##                            BBBBBB',
-      '                    ooooo                       #####    ########                           ########                           ########                           ########                                  ###',
-      '   P                          G                             ##        G              T         ##   G                             ##             G              T    ##   G                             G                       F',
+      '        ?           BBBBB                       ooooo       oo                                 ##                     BBBBB       ##      ooooo                                   ?                             #####',
+      '                                                #####    ########                              ##                                 ##      #####                      ##                            BBBBBB',
+      '                    ooooo                                                                   ########                           ########                           ########                                  ###',
+      '   P                          G                                       G              T         ##   G                             ##             G              T    ##   G                             G                       F',
       '########################################    ###############################    ###############################    ####################################    ###############################    ########################################',
       '########################################    ###############################    ###############################    ####################################    ###############################    ########################################'
     ],
@@ -359,6 +389,16 @@ const LEVEL = {
             this.grid[r][c] = { type: 'pipe' };
           }
         }
+      }
+    }
+
+    // 額外怪物配置（level.enemies）：與地圖 G/T 字元並存，供關卡微調怪物分布
+    for (const e of (level.enemies || [])) {
+      const x = e.col * W, y = e.row * W;
+      if (e.type === 'koopa') {
+        this.spawns.enemies.push({ type: 'koopa', x, y: y + W - 40 });
+      } else {
+        this.spawns.enemies.push({ type: 'goomba', x, y: y + W - 28 });
       }
     }
   },

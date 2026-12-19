@@ -63,7 +63,7 @@ test('地圖座標、出生點、旗桿、四個道具與水管落點', () => {
   });
 });
 
-// 每位代表十個 1/60 秒步進。只按右移與跳躍，不改座標、不移除敵人。
+// 每位代表十個 1/60 秒步進。右移、跳躍與按下進入管道，不改座標、不移除敵人。
 function replay(campaign, keysByStage) {
   const { g, input, save, tick, press } = setup();
   if (campaign === 1) press('down');
@@ -75,7 +75,8 @@ function replay(campaign, keysByStage) {
     const lives = g.lives;
     for (const key of keys) {
       input.set('w', 'jump', key === '1');
-      for (let i = 0; i < 10 && g.state === 'playing'; i++) tick();
+      input.set('s', 'down', key === 'D');
+      for (let i = 0; i < 10 && ['playing', 'transitioning'].includes(g.state); i++) tick();
       assert.ok(g.lives >= lives);
     }
     assert.equal(g.state, 'clear', `第 ${index + 1} 關${g.player.x / 32} 欄`);
@@ -315,7 +316,7 @@ function challenge(stage) {
 }
 
 test('挑戰各關特殊道具與場景設定符合地圖', () => {
-  for (const [i, special] of ['fire', 'fire', 'penguin', 'fly', 'star'].entries()) {
+  for (const [i, special] of ['fire', 'ice', 'penguin', 'fly', 'star'].entries()) {
     const { g, LEVEL: l, CAMPAIGNS } = challenge(i);
     assert.equal(g.isCastleLevel(), i === 4);
     const stage = CAMPAIGNS[1][i];
@@ -336,14 +337,87 @@ test('挑戰各關特殊道具與場景設定符合地圖', () => {
   }
 });
 
-test('沙漠高管自動傳送，角色落在坑洞對岸', () => {
-  const { g, tick } = challenge(1);
+test('沙漠高管依照木牌方向啟動，傳送後保留本關進度，不會跳去下一關', () => {
+  const { g, tick, press, LEVEL: l, CAMPAIGNS } = challenge(1);
+  assert.equal(l.tileAt(48, 10).item, 'ice');
+  assert.equal(l.tileAt(49, 10).type, 'empty');
+  const [entry, exit] = CAMPAIGNS[1][1].pipes;
+  assert.equal(entry.dir, 'down');
+  assert.equal(g.pipeDestination(exit), null);
+  assert.equal(l.tileAt(69, 12).type, 'pipe');
   g.player.x = 53 * 32;
   g.player.y = 320 - g.player.h;
-  tick();
-  assert.equal(g.player.x + g.player.w / 2, 69.5 * 32);
-  assert.ok(g.pipeCooldown > 0);
+  tick(12);
+  assert.equal(g.state, 'playing');
+  assert.ok(g.floatTexts.some(t => t.text.includes('↓')));
+  press('left');
+  assert.equal(g.state, 'playing');
+  const grid = l.grid;
+  l.coins[0].taken = true;
+  g.score = 450;
+  press('down');
+  assert.equal(g.transitionPhase, 'fadeout');
+  const timer = g.time;
+  const lives = g.lives;
+  for (let i = 0; i < 30 && g.transitionPhase === 'fadeout'; i++) tick();
+  assert.equal(g.transitionPhase, 'fadein');
+  assert.equal(g.player.x + g.player.w / 2, 70 * 32);
+  assert.ok(Math.abs(g.player.y + g.player.h - 384) < 0.02);
+  assert.equal(g.player.vx, 0);
+  assert.equal(g.player.vy, 0);
+  assert.ok(g.player.onGround);
+  for (let i = 0; i < 30 && g.state === 'transitioning'; i++) tick();
+  assert.equal(g.time, timer);
+  assert.equal(g.lives, lives);
+  assert.equal(g.score, 450);
+  assert.equal(l.grid, grid);
+  assert.ok(l.coins[0].taken);
+  tick(40);
+  press('down');
+  assert.equal(g.state, 'playing');
   assert.equal(g.currentLevel, 1);
+});
+
+test('左右與向上水管按正確方向進入，木牌與按鍵一致', () => {
+  for (const [dir, key, arrow] of [['left','left','←'], ['right','right','→'], ['up','jump','↑']]) {
+    const { g, tick, press, LEVEL: l } = challenge(1);
+    l.pipes[0].dir = dir;
+    g.player.x = 53 * 32 + 12;
+    g.player.y = 320 - g.player.h;
+    tick();
+    assert.ok(g.floatTexts.some(t => t.text.includes(arrow)));
+    press('down');
+    assert.equal(g.state, 'playing');
+    press(key);
+    assert.equal(g.state, 'transitioning');
+  }
+});
+
+test('九格道具說明與空白鍵對應，冰球描述為冰凍', () => {
+  const { g, save } = setup();
+  for (const skill of [false, true]) {
+    save.data.spaceSkill = skill;
+    const items = g.getShopItems();
+    assert.equal(items.length, 9);
+    for (const item of items) assert.ok(item.detail?.length > 8);
+    for (const item of items.filter(i => ['fire','ice','fly','penguin'].includes(i.kind))) {
+      assert.equal(item.detail.includes('空白鍵'), skill);
+      assert.ok(item.detail.includes('J'));
+    }
+    assert.ok(items.find(i => i.kind === 'ice').detail.includes('凍住'));
+  }
+});
+
+test('城堡星星位置、敵群與平台下方通道', () => {
+  const { LEVEL: l, g } = challenge(4);
+  assert.equal(l.tileAt(50, 8).item, 'star');
+  assert.equal(l.tileAt(178, 10).item, 'star');
+  assert.equal(l.tileAt(210, 6).type, 'empty');
+  assert.equal(g.enemies.length, 30);
+  for (const x of [45, 74, 193, 224]) assert.ok(g.enemies.some(e => e.x === x * 32));
+  for (let x = 48; x <= 64; x++) {
+    assert.ok(!l.isSolid(x, 12) && !l.isSolid(x, 13));
+  }
 });
 
 test('企鵝滑行撞敵、冰球、碎磚後保持速度，跳躍結束滑行', () => {

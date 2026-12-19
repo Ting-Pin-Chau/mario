@@ -16,16 +16,38 @@
       <button data-action="jump">跳／確認</button>
     </nav>
     <div id="help">
-      <span><b>A D</b> 移動　<b>W</b> 跳／確認　<b>S</b> 快降、滑行、進管　<b>J</b> 技能　<b>P</b> 暫停　<b>Esc</b> 選單</span>
-      <button id="binding">空白鍵跳躍</button>
-      <div><button id="mute">靜音 M</button> <input aria-label="音量" type="range" id="volume" min="0" max="1" step="0.05"></div>
+      <div id="help-head">
+        <span class="help-title">操作說明</span>
+        <button id="binding" type="button">空白鍵跳躍</button>
+        <div class="audio-controls">
+          <button id="mute" type="button">靜音 M</button>
+          <input aria-label="音量" type="range" id="volume" min="0" max="1" step="0.05">
+        </div>
+        <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help-body">收合 ▴</button>
+      </div>
+      <div id="help-body">
+        <div class="help-grid">
+          <div class="help-card">
+            <h4>基本操作</h4>
+            <ul>
+              <li><b>A／D 或 ←／→</b> 移動，<b>W／↑</b> 跳躍，按住可連跳</li>
+              <li><b>S／↓</b> 快降、雪地滑行，站上水管按木牌箭頭進入</li>
+              <li><b>J</b> 使用技能。點上方按鈕可切換空白鍵功能</li>
+              <li><b>P</b> 暫停或繼續，<b>M</b> 靜音</li>
+            </ul>
+          </div>
+          <div class="help-card">
+            <h4>選單與商店操作</h4>
+            <ul>
+              <li>選關時按 <b>S／↓</b> 切換冒險和挑戰，各自保存進度</li>
+              <li><b>←／→</b> 選關或選道具。商店內按 <b>↓</b> 換列</li>
+              <li><b>W／空白鍵／Enter</b> 確認、購買或切換裝備</li>
+              <li><b>Esc</b> 取消購買或回到選單，金幣與裝備共用</li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
-    <details>
-      <summary>兩條路線與特殊操作</summary>
-      <p>選關時按 S 或 ↓ 切換「冒險」與「挑戰」。各自記錄關卡和最高分，金幣與九件裝備共用。點擊空白鍵設定可切換跳躍或技能，W 與 J 保持不變。</p>
-      <p>企鵝在雪地或冰原上按住方向再按 S 即可滑行，撞敵、撞紅磚或發射冰球。飛行帽每次落地後可用 J 助推一次，接著滑翔。大形態也能從下方頂碎紅磚。</p>
-      <p>星光護符保護 10 秒，無敵星星可在 5 秒內撞飛敵人。冒險水管按 ↓ 進入，挑戰沙漠的水管站上即傳送。</p>
-    </details>
   </main>
   <script src="js/config.js"></script>
   <script src="js/save.js"></script>
@@ -37,5 +59,19 @@
   <script src="js/player.js"></script>
   <script src="js/enemies.js"></script>
   <script src="js/game.js"></script>
+  <script>
+    const help = document.getElementById('help');
+    const toggle = document.getElementById('help-toggle');
+    function setHelpCollapsed(collapsed) {
+      help.classList.toggle('collapsed', collapsed);
+      toggle.textContent = collapsed ? '展開 ▾' : '收合 ▴';
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+    }
+    setHelpCollapsed(matchMedia('(max-height: 740px), (max-width: 740px), (any-pointer: coarse)').matches);
+    toggle.addEventListener('click', () => {
+      setHelpCollapsed(!help.classList.contains('collapsed'));
+      toggle.blur();
+    });
+  </script>
 </body>
 </html>

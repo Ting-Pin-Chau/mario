@@ -10,7 +10,7 @@
 
 ## 驗證
 
-使用 Node.js 22 或以上版本，從儲存庫根目錄執行 `node --test tests/game.test.cjs`。測試依照 HTML 載入順序解析腳本並檢查資源，使用獨立記憶體存檔。`tests/routes.json`（冒險）與 `tests/challenge.json`（挑戰）每關一串按鍵，每位代表連續 10 幀，0 為向右跑，1 為向右跑並按跳。變更地圖或物理時請重新確認過關路線。
+使用 Node.js 22 或以上版本，從儲存庫根目錄執行 `node --test tests/game.test.cjs`。測試依照 HTML 載入順序解析腳本並檢查資源，使用獨立記憶體存檔。`tests/routes.json`（冒險）與 `tests/challenge.json`（挑戰）每關一串按鍵，每位代表連續 10 幀，0 為向右跑，1 為向右跑並按跳，D 為向右跑並按下方向鍵進入水管。變更地圖或物理時請重新確認過關路線。
 
 執行 `node 04_關卡設計/export.cjs` 會從關卡資料重建兩條路線共十張 SVG 及十份文字地圖。執行 `node 03_音效音樂/產生器/generate_finale.js` 可重建後半段音樂。上述工具只用於開發。
 

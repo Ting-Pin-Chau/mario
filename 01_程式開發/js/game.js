@@ -141,6 +141,9 @@ const GAME = {
     this.castleTorches = [];
     this.castleParticleTimer = 0;
     this.pipeCooldown = 0;
+    this.pipeHintPipe = null;
+    this.transitionTarget = null;
+    this.transitionPhase = 'none';
     this.flagTopBonusGiven = false;
   },
 
@@ -210,9 +213,11 @@ const GAME = {
           this.state = 'transitioning';
         } else {
           const p = this.player;
-          p.x = (target.exit + 1) * CONFIG.TILE - p.w / 2;
+          p.x = (target.col + 1) * CONFIG.TILE - p.w / 2;
           p.y = target.row * CONFIG.TILE - p.h - 0.01;
           p.vx = p.vy = 0;
+          p.sliding = false;
+          p.onGround = true;
           this.updateCamera();
         }
         this.transitionPhase = 'fadein';
@@ -220,6 +225,7 @@ const GAME = {
       } else if (this.transitionPhase === 'fadein' && this.transitionTimer <= 0) {
         // 淡入完成 →恢復遊戲
         this.transitionPhase = 'none';
+        this.transitionTarget = null;
         this.state = 'playing';
       }
       return;
@@ -238,6 +244,11 @@ const GAME = {
     if (this.isCastleLevel()) this.updateCastleFx(dt);
 
     SOUND.zone(this.currentLevel, this.player.x > LEVEL.width * CONFIG.TILE / 2);
+    // 向上入口和跳躍共用按鍵，站在入口時優先處理傳送。
+    if (this.standingPipe()?.dir === 'up') {
+      this.checkPipe();
+      if (this.state === 'transitioning') return;
+    }
     this.player.update(dt, Input);
 
     // 掉出地圖底部 → 死亡
@@ -587,31 +598,45 @@ const GAME = {
     }
   },
 
-  // 入口走關內捷徑，出口可前往已解鎖的下一關。重新按下才能再次傳送。
-  checkPipe() {
+  // 冒險路線的出口可以通往已解鎖的下一關，沙漠出口只供落地。
+  pipeDestination(pipe) {
+    if (pipe.targetCol !== undefined) return { col: pipe.targetCol, row: pipe.targetRow };
+    if (pipe.exit !== undefined) return { col: pipe.exit, row: pipe.row };
+    const targetLevel = pipe.next ? this.currentLevel + 1 : pipe.targetLevel;
+    if (LEVELS[targetLevel] && targetLevel < SAVE.data.unlocked) return { targetLevel };
+    return null;
+  },
+
+  pipeDirArrow(dir) {
+    return { left: '←', right: '→', up: '↑', down: '↓' }[dir] || '↓';
+  },
+
+  standingPipe() {
     const p = this.player;
-    const use = Input.consume('down');
-    if (!p.onGround || this.pipeCooldown > 0) return;
+    if (!p.onGround) return null;
     const col = Math.floor((p.x + p.w / 2) / CONFIG.TILE);
     const row = Math.floor((p.y + p.h + 1) / CONFIG.TILE);
     const pipe = LEVEL.getPipeAt(col, row);
-    if (!pipe || row !== pipe.row) return;
-    // 挑戰沙漠的高架水管自動落到低處，冒險路線保留按鍵傳送。
-    if (pipe.targetCol !== undefined) {
-      const W = CONFIG.TILE;
-      p.x = pipe.targetCol * W + (W - p.w) / 2;
-      p.y = pipe.targetRow * W - p.h - 0.01;
-      p.vx = p.vy = 0;
-      p.sliding = false;
-      this.pipeCooldown = 0.6;
-      this.addFloatText('水管傳送!', p.x, p.y - 16);
+    return pipe?.row === row ? pipe : null;
+  },
+
+  checkPipe() {
+    const pipe = this.standingPipe();
+    const target = pipe && this.pipeDestination(pipe);
+    if (!target || this.pipeCooldown > 0) {
+      this.pipeHintPipe = null;
       return;
     }
-    if (!use) return;
-    if (pipe.exit !== undefined) this.transitionTarget = pipe;
-    else if (this.currentLevel + 1 < SAVE.data.unlocked) {
-      this.transitionTarget = { targetLevel: this.currentLevel + 1 };
-    } else return;
+    const dir = pipe.dir || 'down';
+    if (this.pipeHintPipe !== pipe) {
+      this.pipeHintPipe = pipe;
+      const action = target.targetLevel !== undefined ? '下一關' : pipe.exit !== undefined ? '捷徑' : '進入水管';
+      this.addFloatText(`按 ${this.pipeDirArrow(dir)} ${action}`, (pipe.col + 1) * CONFIG.TILE, this.player.y - 16);
+    }
+    if (!Input.consume(dir === 'up' ? 'jump' : dir)) return;
+    this.pipeHintPipe = null;
+    this.transitionTarget = target;
+    this.pipeCooldown = pipe.targetCol !== undefined ? 0.6 : 0;
     this.state = 'transitioning';
     this.transitionPhase = 'fadeout';
     this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
@@ -694,16 +719,26 @@ const GAME = {
   },
 
   getShopItems() {
+    const skill = SAVE.data.spaceSkill ? 'J 或空白鍵' : 'J';
     return [
-      { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身', price: CONFIG.SHOP.MUSHROOM_PRICE },
-      { kind: 'fire', name: '火焰花', desc: '可發射火球', price: CONFIG.SHOP.FIRE_PRICE },
-      { kind: 'ice', name: '冰凍花', desc: '可發射冰球', price: CONFIG.SHOP.ICE_PRICE },
-      { kind: 'life', name: '生命徽章', desc: '開局多 1 條命', price: CONFIG.SHOP.LIFE_PRICE },
-      { kind: 'charm', name: '星光護符', desc: '出生保護 10 秒', price: CONFIG.SHOP.CHARM_PRICE },
-      { kind: 'clock', name: '時光沙漏', desc: '每關多 30 秒', price: CONFIG.SHOP.CLOCK_PRICE },
-      { kind: 'penguin', name: '企鵝', desc: '冰球、雪地滑行', price: CONFIG.SHOP.PENGUIN_PRICE },
-      { kind: 'fly', name: '飛行帽', desc: '助推起飛、滑翔', price: CONFIG.SHOP.FLY_PRICE },
-      { kind: 'star', name: '無敵星星', desc: '撞飛敵人 5 秒', price: CONFIG.SHOP.STAR_PRICE }
+      { kind: 'mushroom', name: '長大菇', desc: '進關直接是大人身',
+        detail: `進關與復活時變大，能從下方頂碎紅磚。受傷後縮小，保留一條命。`, price: CONFIG.SHOP.MUSHROOM_PRICE },
+      { kind: 'fire', name: '火焰花', desc: '可發射火球',
+        detail: `按 ${skill} 發射彈跳火球。每擊倒一名敵人加 200 分，場上最多兩顆火球。`, price: CONFIG.SHOP.FIRE_PRICE },
+      { kind: 'ice', name: '冰凍花', desc: '可發射冰球',
+        detail: `按 ${skill} 發射冰球，凍住敵人約 5 秒。趁機跳到敵人頭上，踩碎冰塊再得 150 分。`, price: CONFIG.SHOP.ICE_PRICE },
+      { kind: 'life', name: '生命徽章', desc: '開局多 1 條命',
+        detail: `每次開新局多一條命，從 4 命開始。連續過關時保留剩餘生命，不重複加命。`, price: CONFIG.SHOP.LIFE_PRICE },
+      { kind: 'charm', name: '星光護符', desc: '出生保護 10 秒',
+        detail: `進關與復活時，前 10 秒免受敵人碰撞傷害。掉坑或時間用盡仍會扣命。`, price: CONFIG.SHOP.CHARM_PRICE },
+      { kind: 'clock', name: '時光沙漏', desc: '每關多 30 秒',
+        detail: `每次進關或復活有 330 秒，比平時多 30 秒。過關時每剩一整秒加 10 分。`, price: CONFIG.SHOP.CLOCK_PRICE },
+      { kind: 'penguin', name: '企鵝', desc: '冰球、雪地滑行',
+        detail: `冰原或雪地按住 A／D 再按 S 滑行，可轉彎、撞敵、碎磚，按 ${skill} 發射冰球。跳躍、撞牆或離開雪地會停止。`, price: CONFIG.SHOP.PENGUIN_PRICE },
+      { kind: 'fly', name: '飛行帽', desc: '助推起飛、滑翔',
+        detail: `按 ${skill} 起飛再滑翔，落地後可再次助推。上升能撞飛敵人，滑翔時從上方踩敵，避開側面碰撞。`, price: CONFIG.SHOP.FLY_PRICE },
+      { kind: 'star', name: '無敵星星', desc: '撞飛敵人 5 秒',
+        detail: `進關與復活後有 5 秒無敵時間，每撞飛一名敵人加 200 分。畫面上方會顯示倒數。`, price: CONFIG.SHOP.STAR_PRICE }
     ];
   },
 
@@ -890,6 +925,7 @@ const GAME = {
     this.renderBackground(ctx);
 
     this.renderTiles(ctx);
+    this.renderPipeHints(ctx);
     // 城堡關：弔掛火把（畫在地磚之上、角色之下）
     if (this.isCastleLevel()) this.renderCastleTorches(ctx);
     this.renderCoins(ctx);
@@ -983,44 +1019,56 @@ const GAME = {
     ctx.fillText(`金幣  ${SAVE.data.coins}`, 480, 74);
 
     const items = this.getShopItems();
-    const slotW = 270, slotH = 86, gap = 12;
+    const slotW = 270, slotH = 76, gap = 10;
     const startX = (w - 3 * slotW - 2 * gap) / 2;
     ctx.textAlign = 'left';
     items.forEach((item, i) => {
       const x = startX + i % 3 * (slotW + gap);
-      const y = 93 + Math.floor(i / 3) * (slotH + gap);
+      const y = 86 + Math.floor(i / 3) * (slotH + gap);
       const selected = i === this.shopCursor;
       ctx.fillStyle = selected ? '#2c4569' : '#15243e';
       ctx.fillRect(x, y, slotW, slotH);
       ctx.lineWidth = selected ? 3 : 1;
       ctx.strokeStyle = selected ? '#ffd267' : '#526585';
       ctx.strokeRect(x, y, slotW, slotH);
-      this.drawShopIcon(ctx, item.kind, x + 37, y + 43);
+      this.drawShopIcon(ctx, item.kind, x + 37, y + 38);
       ctx.font = 'bold 18px sans-serif';
       ctx.fillStyle = '#fff';
-      ctx.fillText(item.name, x + 73, y + 34);
+      ctx.fillText(item.name, x + 73, y + 30);
       ctx.font = '15px sans-serif';
       ctx.fillStyle = '#c4d6ed';
-      ctx.fillText(item.desc, x + 73, y + 61);
+      ctx.fillText(item.desc, x + 73, y + 55);
       const equipped = SAVE.data.equipped === item.kind;
       const status = equipped ? '裝備中' : SAVE.data.owned[item.kind] ? '已擁有' : `${item.price} 金幣`;
       ctx.font = 'bold 14px sans-serif';
       ctx.fillStyle = equipped ? '#89ffbf' : '#ffd267';
       ctx.textAlign = 'right';
-      ctx.fillText(status, x + slotW - 14, y + 34);
+      ctx.fillText(status, x + slotW - 14, y + 30);
       ctx.textAlign = 'left';
     });
     ctx.textAlign = 'center';
-    // 提示訊息（購買／裝備等）
-    if (this.menuMsgTimer > 0) {
-      ctx.fillStyle = '#ffe14d';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(this.menuMsg, w / 2, 415);
-    } else {
-      ctx.fillStyle = '#c4d6ed';
-      ctx.font = '16px sans-serif';
-      ctx.fillText('兩條路線共用裝備，重選可卸下。', 480, 415);
+    // 道具說明與操作回饋分列，購買訊息不蓋住道具效果。
+    const item = items[this.shopCursor];
+    ctx.fillStyle = '#0f1d32';
+    ctx.fillRect(startX, 346, w - 2 * startX, 87);
+    ctx.fillStyle = '#ffd267';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(item.name, w / 2, 370);
+    ctx.font = '16px sans-serif';
+    ctx.fillStyle = '#edf4ff';
+    let line = '';
+    let lineY = 395;
+    for (const ch of item.detail) {
+      if (ctx.measureText(line + ch).width > w - 2 * startX - 48) {
+        ctx.fillText(line, w / 2, lineY);
+        line = '';
+        lineY += 22;
+      }
+      line += ch;
     }
+    ctx.fillText(line, w / 2, lineY);
+    ctx.fillStyle = this.menuMsgTimer > 0 ? '#ffe14d' : '#c4d6ed';
+    ctx.fillText(this.menuMsgTimer > 0 ? this.menuMsg : '兩條路線共用裝備，重選可卸下。', 480, 462);
 
     // 操作說明
     ctx.fillStyle = '#fff';
@@ -1536,6 +1584,76 @@ const GAME = {
     }
   },
 
+  // 水管方向指示牌：在水管旁邊立一個小木牌，上面畫箭頭，告訴玩家要按哪個方向鍵
+  renderPipeHints(ctx) {
+    const W = CONFIG.TILE;
+    for (const pipe of LEVEL.pipes) {
+      // 只畫有目標（可傳送）的水管；出口水管不畫
+      if (!this.pipeDestination(pipe)) continue;
+      const dir = pipe.dir || 'down';
+      const px = pipe.col * W - this.camX;
+      const py = pipe.row * W;
+      // 超出畫面不畫
+      if (px < -W * 3 || px > this.canvas.width + W) continue;
+
+      // 指示牌位置：水管左側，柱子插在水管底部（地面）
+      const groundY = py + 2 * W;               // 水管底部＝地面
+      const boardW = 30, boardH = 26;
+      const boardX = px - W * 0.9 - boardW / 2; // 牌子中心在水管左側
+      const boardY = py + 0.2 * W;              // 牌子靠近水管頂部
+
+      ctx.save();
+      // 柱子
+      ctx.fillStyle = '#6b4423';
+      ctx.fillRect(boardX + boardW / 2 - 2, boardY + boardH, 4, groundY - (boardY + boardH));
+      // 牌面（圓角木牌）
+      ctx.fillStyle = '#a0703c';
+      ctx.strokeStyle = '#5c3a1e';
+      ctx.lineWidth = 3;
+      this.roundRectPath(ctx, boardX, boardY, boardW, boardH, 5);
+      ctx.fill();
+      ctx.stroke();
+      // 牌面箭頭
+      this.drawSignArrow(ctx, boardX + boardW / 2, boardY + boardH / 2, dir, 9);
+      ctx.restore();
+    }
+  },
+
+  // 圓角矩形路徑
+  roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  },
+
+  // 在牌面上畫箭頭（依方向鍵方向旋轉）
+  drawSignArrow(ctx, cx, cy, dir, size) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const rot = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 }[dir] ?? Math.PI / 2;
+    ctx.rotate(rot);
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    // 箭頭預設指向右，再旋轉到目標方向
+    ctx.beginPath();
+    ctx.moveTo(-size, 0);
+    ctx.lineTo(size * 0.4, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(size * 0.15, -size * 0.55);
+    ctx.lineTo(size * 0.15, size * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  },
+
   renderPipeTile(ctx, x, y, col, row, W) {
     // 水管主體
     ctx.fillStyle = '#2e8b57';
@@ -1546,15 +1664,6 @@ const GAME = {
     // 水管頂部（如果上面沒有水管格）
     const above = LEVEL.tileAt(col, row - 1);
     if (above.type !== 'pipe') {
-      const pipe = LEVEL.getPipeAt(col, row);
-      if (pipe && col === pipe.col && (pipe.targetCol !== undefined || pipe.exit !== undefined || this.currentLevel + 1 < SAVE.data.unlocked)) {
-        ctx.fillStyle = '#142342';
-        ctx.fillRect(x - 10, y - 88, 84, 25);
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 15px sans-serif';
-        ctx.fillText(pipe.targetCol !== undefined ? '自動傳送' : pipe.exit !== undefined ? '↓ 捷徑' : '↓ 下一關', x + 32, y - 70);
-      }
       // 頂部邊緣
       ctx.fillStyle = '#228b22';
       ctx.fillRect(x - 2, y, W + 4, 8);
