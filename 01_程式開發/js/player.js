@@ -21,6 +21,7 @@ class Player {
     this.starTimer = 0;       // 無敵星星：剩餘秒數（獨立計時，與形態無關）
     this.dead = false;
     this.walkPhase = 0;
+    this.landTime = 0;
     this.blinkClock = 0;
     // 初始為小形態
     this.w = P.SMALL_WIDTH;
@@ -106,9 +107,9 @@ class Player {
 
   update(dt, input) {
     this.blinkClock = (this.blinkClock + dt) % 3.8;
-    if (this.onGround && Math.abs(this.vx) > 20) {
-      this.walkPhase = (this.walkPhase + Math.abs(this.vx) * dt / 12) % 4;
-    } else this.walkPhase = 0;
+    const grounded = this.onGround;
+    const oldX = this.x;
+    this.landTime = Math.max(0,this.landTime-dt);
     const P = CONFIG.PLAYER;
     const level = LEVEL;
 
@@ -216,7 +217,16 @@ class Player {
     // --- 移動與碰撞（先 X 後 Y）---
     this.onGround = false;
     this.moveX(this.vx * dt);
+    const impact = this.vy;
     this.moveY(this.vy * dt);
+    if (this.onGround) {
+      if (!grounded && impact > 130) this.landTime = 0.1;
+      // 以實際移動距離推進步伐，撞牆時不原地跑步。
+      this.walkPhase = (this.walkPhase + Math.abs(this.x - oldX) / 48) % 1;
+    } else {
+      this.landTime = 0;
+      this.walkPhase = 0;
+    }
 
     if (this.onGround) this.coyote = P.COYOTE_TIME;
 
@@ -291,26 +301,45 @@ class Player {
     return true;
   }
 
+  motionPose() {
+    if (this.onGround) {
+      if (this.sliding) return 'slide';
+      if (this.landTime > 0) return this.landTime > 0.05 ? 'land' : 'recover';
+      if (this.vx*this.facing < -30) return 'brake';
+      return Math.abs(this.vx)>20 ? 'run'+Math.floor(this.walkPhase*12) : '';
+    }
+    if (this.wallSliding && this.wallDir && this.vy >= 0) return 'wall';
+    if (this.flyBoostUsed && this.power === 'fly' && this.vy >= 0) {
+      return Math.floor(this.blinkClock*7)%2 ? 'glide' : 'soar';
+    }
+    if (this.vy < -540) return 'launch';
+    if (this.vy < -270) return 'rise';
+    if (this.vy < -80) return 'tuck';
+    if (this.vy < 90) return 'apex';
+    return this.vy < 410 ? 'fall' : 'drop';
+  }
+
   draw(ctx, camX) {
     // 無敵時閃爍：在無敵時間（1 秒）內正好閃爍 3 次
     if (this.invincible > 0 &&
         Math.floor(this.invincible / CONFIG.PLAYER.INVINCIBLE_TIME * 6) % 2 === 0) return;
     const x = this.x - camX, y = this.y;
 
-    const running = Math.abs(this.vx) > 20;
-    const frame = [1, 2, 3, 2][Math.floor(this.walkPhase)];
-    const pose = !this.onGround ? 'marioJump' : running ? 'marioRun' + frame : 'marioStand';
-    const blink = this.onGround && !running && this.blinkClock > 3.68;
-    const img = PixelArt.sprite(pose, this.power, blink);
+    const pose = this.motionPose();
+    const frame = [1,2,3,2][Math.floor(this.walkPhase*4)];
+    const name = !this.onGround ? 'marioJump' : pose.startsWith('run') ? 'marioRun'+frame : 'marioStand';
+    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose);
     if (img) {
       const w = this.w + 4;
-      const h = this.h + (running && this.onGround ? Math.round(Math.sin(this.walkPhase * Math.PI)) : 0);
+      const h = this.h;
+      const extraX = pose ? w*PixelArt.padX/52 : 0;
+      const extraY = pose ? h*PixelArt.padY/88 : 0;
       if (this.onGround) PixelArt.shadow(ctx, x, y+this.h, this.w);
       ctx.save();
       ctx.translate(x + this.w/2, y + this.h);
       ctx.scale(this.facing, 1);
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(img, -w/2, -h, w, h);
+      ctx.drawImage(img, -w/2-extraX, -h-extraY, w+2*extraX, h+extraY);
       ctx.restore();
     } else {
       // 備用：佔位圖形（依能力變色）

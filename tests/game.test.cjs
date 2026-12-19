@@ -587,3 +587,100 @@ test('地形快取限制範圍，畫面外區塊可回收，互動方塊逐幀�
   g.startLevel(0);
   assert.equal(g.terrain,null);
 });
+
+test('六種主角外觀雙向跑步、跳躍分段、落地回彈與停止', () => {
+  for (const kind of ['small','big','fire','ice','penguin','fly']) {
+    for (const dir of [-1,1]) {
+      const {g, tick, input} = setup();
+      g.startLevel(0);
+      const p = g.player;
+      if (kind === 'big') p.grow();
+      if (kind !== 'small' && kind !== 'big') p.getFlower(kind);
+      p.x = 160;
+      tick(10);
+      input.set('move',dir === 1 ? 'right' : 'left',true);
+      const running = new Set();
+      for (let i=0; i<25; i++) {
+        tick();
+        if (p.motionPose().startsWith('run')) running.add(p.motionPose());
+      }
+      assert.equal(p.facing,dir);
+      assert.equal(running.size,12,kind);
+      input.set('move',dir === 1 ? 'right' : 'left',false);
+      tick(10);
+      assert.equal(p.motionPose(),'');
+      input.set('w','jump',true);
+      const sequence = new Set();
+      for (let i=0; i<75; i++) {
+        tick();
+        sequence.add(p.motionPose());
+        if (p.vy >= 0) input.set('w','jump',false);
+      }
+      assert.deepEqual([...sequence],['launch','rise','tuck','apex','fall','drop','land','recover','']);
+    }
+  }
+});
+
+test('急停、滑行、蹬牆與飛行帽姿勢分開，暫停不推進步伐', () => {
+  const {g,press,input,tick} = setup();
+  g.startLevel(0);
+  const p = g.player;
+  input.set('d','right',true);
+  tick(12);
+  press('pause');
+  const before = [p.x,p.y,p.walkPhase,p.blinkClock,p.motionPose()];
+  tick(75);
+  assert.deepEqual([p.x,p.y,p.walkPhase,p.blinkClock,p.motionPose()],before);
+  p.facing = -1;
+  assert.equal(p.motionPose(),'brake');
+  p.sliding = true;
+  assert.equal(p.motionPose(),'slide');
+  p.onGround = false;
+  p.wallDir = 1;
+  p.wallSliding = true;
+  p.vy = 30;
+  assert.equal(p.motionPose(),'wall');
+  p.wallSliding = false;
+  p.getFlower('fly');
+  p.flyTakeoff();
+  p.vy = 100;
+  assert.ok(['glide','soar'].includes(p.motionPose()));
+});
+
+test('兩種敵人各有八幀步伐、騰空、落地與冰凍停格，龜殼按移動方向旋轉', () => {
+  const {g,Goomba,Koopa} = setup();
+  g.startLevel(0);
+  const dt = 1/60;
+  for (const Type of [Goomba,Koopa]) {
+    const e = new Type(160,330);
+    e.vy = -80;
+    e.update(dt);
+    assert.equal(e.motionPose(),'up');
+    const poses = new Set();
+    for (let i=0; i<80; i++) {
+      e.update(dt);
+      poses.add(e.motionPose());
+    }
+    assert.ok(poses.has('down') && poses.has('touch'));
+    assert.equal([...poses].filter(name=>name.startsWith('walk')).length,8);
+    e.freeze();
+    const phase = e.walkPhase;
+    e.update(dt);
+    assert.equal(phase,e.walkPhase);
+  }
+  const shell = new Koopa(160,408);
+  shell.stomped();
+  shell.kickShell(1);
+  shell.update(dt);
+  assert.ok(shell.spin > 0);
+  shell.kickShell(-1);
+  shell.update(dt);
+  assert.equal(shell.spin,0);
+});
+
+test('動作預覽共用正式程式並可離線載入', () => {
+  const preview = read('motion.html');
+  for (const [,file] of preview.matchAll(/<script src="([^"]+)"/g)) assert.ok(files.includes(file));
+  for (const [,code] of preview.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(code);
+  assert.doesNotMatch(preview,/localStorage|https?:\/\//);
+});

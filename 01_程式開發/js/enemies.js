@@ -9,6 +9,10 @@ class Enemy {
     this.vx = -CONFIG.ENEMY.WALK_SPEED; // 初始往左走
     this.vy = 0;
     this.alive = true;
+    this.onGround = false;
+    this.walkPhase = 0;
+    this.landTime = 0;
+    this.spin = 0;
     this.squishTimer = 0; // 被踩後 flattening 的計時
     this.frozen = false;      // 是否被冰凍
     this.frozenTimer = 0;     // 冰凍剩餘時間（秒）
@@ -40,6 +44,8 @@ class Enemy {
 
   // 通用物理：重力 + 地塊碰撞，撞牆或到邊緣就轉向
   walkStep(dt) {
+    const oldX = this.x;
+    this.landTime = Math.max(0, this.landTime - dt);
     this.vy += CONFIG.GRAVITY * dt;
     if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
 
@@ -58,6 +64,7 @@ class Enemy {
     }
 
     // 垂直移動
+    const impact = this.vy;
     this.y += this.vy * dt;
     let grounded = false;
     hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
@@ -75,6 +82,10 @@ class Enemy {
     }
 
     // 邊緣轉向：前方沒有地塊就轉彎（避免掉出平臺）
+    if (grounded) {
+      if (!this.onGround && impact > 95) this.landTime = 0.085;
+      this.walkPhase = (this.walkPhase + Math.abs(this.x-oldX)/36) % 1;
+    }
     this.onGround = grounded;
     if (grounded) {
       const aheadX = this.vx > 0 ? this.x + this.w + 2 : this.x - 2;
@@ -92,6 +103,28 @@ class Enemy {
 
   // 是否會傷害玩家（側面接觸時）；冰凍中的敵人無害
   isHarmful() { return this.alive && this.squishTimer <= 0 && !this.frozen; }
+
+  // 蘑菇怪與烏龜的轉身、踏步、騰空和落地共用相同的時序。
+  motionPose() {
+    if (!this.onGround) return this.vy < 0 ? 'up' : 'down';
+    if (this.landTime > 0) return 'touch';
+    return 'walk' + Math.floor(this.walkPhase*8);
+  }
+
+  drawWalk(ctx,x,y,kind) {
+    const name = kind + (this.walkPhase < 0.5 ? 1 : 2);
+    const img = PixelArt.sprite(name,'',false,this.motionPose());
+    if (!img) return false;
+    if (this.onGround) PixelArt.shadow(ctx,x,y+this.h,this.w);
+    ctx.save();
+    ctx.translate(x+this.w/2, y+this.h);
+    ctx.scale(this.vx < 0 ? -1 : 1, 1);
+    ctx.imageSmoothingEnabled = true;
+    // 動作圖按兩倍像素繪製，鞋底對齊腳下地形。
+    ctx.drawImage(img, -img.width/4, -img.height/2, img.width/2, img.height/2);
+    ctx.restore();
+    return true;
+  }
 
   get dead() { return !this.alive; }
 }
@@ -136,15 +169,7 @@ class Goomba extends Enemy {
       ctx.fillStyle = '#8b4513';
       ctx.fillRect(x, y + this.h - 10, this.w, 10);
     } else {
-      // 行走動畫：2 幀循環
-      const frame = Math.floor(performance.now() / 200) % 2;
-      const imgName = frame === 0 ? 'goomba1' : 'goomba2';
-      const img = PixelArt.sprite(imgName);
-
-      if (img) {
-        if (this.onGround) PixelArt.shadow(ctx, x, y + this.h, this.w);
-        ctx.drawImage(img, x, y, this.w, this.h);
-      } else {
+      if (!this.drawWalk(ctx,x,y,'goomba')) {
         // 備用：佔位圖形
         ctx.fillStyle = '#8b4513';
         ctx.fillRect(x, y, this.w, this.h);
@@ -212,6 +237,7 @@ class Koopa extends Enemy {
 
     if (this.state === 'shellMove') {
       // 踢出的殼：水平高速移動、撞牆反彈
+      this.spin = (this.spin + this.vx*dt/12) % (2*Math.PI);
       this.vy += CONFIG.GRAVITY * dt;
       if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
 
@@ -323,24 +349,7 @@ class Koopa extends Enemy {
       return;
     }
     if (this.state === 'walk') {
-      // 行走動畫：2 幀循環
-      const frame = Math.floor(performance.now() / 200) % 2;
-      const imgName = frame === 0 ? 'koopa1' : 'koopa2';
-      const img = PixelArt.sprite(imgName);
-
-      if (img) {
-        if (this.onGround) PixelArt.shadow(ctx, x, y + this.h, this.w);
-        // 根據移動方向翻轉
-        ctx.save();
-        if (this.vx < 0) {
-          ctx.translate(x + this.w, y);
-          ctx.scale(-1, 1);
-          ctx.drawImage(img, 0, 0, this.w, this.h);
-        } else {
-          ctx.drawImage(img, x, y, this.w, this.h);
-        }
-        ctx.restore();
-      } else {
+      if (!this.drawWalk(ctx,x,y,'koopa')) {
         // 備用：佔位圖形
         ctx.fillStyle = '#2e8b57';
         ctx.fillRect(x, y + 10, this.w, this.h - 10);
@@ -351,26 +360,25 @@ class Koopa extends Enemy {
         ctx.fillRect(x + 3, y + 14, this.w - 6, this.h - 18);
       }
     } else {
-      // 龜殼狀態
-      if (this.state === 'shellMove') {
-        // 移動中：畫旋轉線
-        ctx.fillStyle = '#228b22';
-        ctx.fillRect(x, y, this.w, this.h);
-        ctx.fillStyle = '#90ee90';
-        ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 2;
+      // 殼紋按滾動距離旋轉，反彈後反轉。
+      ctx.save();
+      ctx.translate(x+this.w/2,y+this.h/2);
+      ctx.scale(this.w/30,this.h/26);
+      for (const [r,c] of [[13,'#122344'],[12,'#dfedff'],[10,'#126944']]) {
+        ctx.fillStyle = c;
         ctx.beginPath();
-        ctx.moveTo(x + 2, y + this.h / 2);
-        ctx.lineTo(x + this.w - 2, y + this.h / 2);
-        ctx.stroke();
-      } else {
-        // 靜止殼
-        ctx.fillStyle = '#228b22';
-        ctx.fillRect(x, y, this.w, this.h);
-        ctx.fillStyle = '#90ee90';
-        ctx.fillRect(x + 4, y + 4, this.w - 8, this.h - 8);
+        ctx.ellipse(0,0,r+2,r,0,0,Math.PI*2);
+        ctx.fill();
       }
+      ctx.rotate(this.spin);
+      for (let i=0;i<5;i++) {
+        ctx.fillStyle = '#78db49';
+        ctx.fillRect(-2,-9,4,5);
+        ctx.rotate(Math.PI*2/5);
+      }
+      ctx.fillStyle = '#35c16b';
+      ctx.fillRect(-3,-3,6,6);
+      ctx.restore();
     }
   }
 
