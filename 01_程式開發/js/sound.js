@@ -12,6 +12,13 @@ const SOUND = {
     stomp:    'assets/音效/stomp.wav',
     powerup:  'assets/音效/powerup.wav',
     gameover: 'assets/音效/gameover.wav',
+    bump:     'assets/音效/bump.wav',
+    hurt:     'assets/音效/hurt.wav',
+    walljump: 'assets/音效/walljump.wav',
+    shell:    'assets/音效/shell.wav',
+    shoot:    'assets/音效/shoot.wav',
+    fly:      'assets/音效/fly.wav',
+    slide:    'assets/音效/slide.wav',
     bgm:      'assets/音效/bgm_main.wav'
   },
 

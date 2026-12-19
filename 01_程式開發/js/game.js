@@ -246,7 +246,10 @@ const GAME = {
         this.player.flyTakeoff();
       } else if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
         const p = this.player.tryFire();
-        if (p) this.projectiles.push(p);
+        if (p) {
+          this.projectiles.push(p);
+          SOUND.play('shoot');
+        }
       }
     }
 
@@ -416,6 +419,7 @@ const GAME = {
   playerDamaged() {
     const p = this.player;
     if (!p.hurt()) return false; // 已有無敵保護：這次傷害無效
+    SOUND.play('hurt');
     if (p.power !== 'small') {
       // 失去變身（火焰／冰凍能力），變回大形態
       p.power = 'small';

@@ -82,6 +82,7 @@ class Player {
     this.flyBoostUsed = true;
     this.vy = -CONFIG.FLY.LIFT_VELOCITY;
     this.onGround = false;
+    SOUND.play('fly');
   }
 
   // 腳下是否為雪地（企鵝滑行判定）：檢查腳底兩格下方是否為 snow 地塊
@@ -123,6 +124,7 @@ class Player {
         this.onGround && dir !== 0 && this.onSnow() && input.consume('down')) {
       this.sliding = true;
       this.facing = dir;
+      SOUND.play('slide');
     }
 
     if (this.sliding) {
@@ -180,7 +182,7 @@ class Player {
           this.vy = -P.JUMP_VELOCITY;
           this.coyote = 0;
         }
-        SOUND.play('jump');
+        SOUND.play(wantsWallJump ? 'walljump' : 'jump');
       }
     }
 
@@ -261,6 +263,7 @@ class Player {
         this.vy = 0;
         const col = Math.floor((this.x + this.w / 2) / CONFIG.TILE);
         const base = LEVEL.bumpBlock(col, row);
+        if (base) SOUND.play('bump'); // 頭頂撞到特殊塊：悶響
         if (base === 'question') {
           GAME.onQuestionBlock(col, row);
         } else if (base === 'fireBlock' || base === 'iceBlock') {

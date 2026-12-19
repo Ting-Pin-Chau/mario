@@ -223,6 +223,7 @@ class Koopa extends Enemy {
           this.x = (col + 1) * CONFIG.TILE + 0.01;
         }
         this.vx = -this.vx; // 撞牆反彈
+        SOUND.play('shell'); // 龜殼撞牆：清脆撞擊聲
       }
 
       this.y += this.vy * dt;
@@ -285,6 +286,7 @@ class Koopa extends Enemy {
     for (const other of others) {
       if (other === this || !other.alive || other.squishTimer > 0) continue;
       if (this.overlaps(other)) {
+        SOUND.play('shell'); // 龜殼撞擊敵人
         if (other.frozen) {
           // 龜殼撞碎冰凍敵人
           other.shatter();
