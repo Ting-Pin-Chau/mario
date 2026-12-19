@@ -9,13 +9,13 @@ const read = name => readFileSync(join(root, name), 'utf8');
 const html = read('index.html');
 const files = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 const source = files.map(read).join('\n');
-const create = new Function('window', 'localStorage', 'navigator', source +
-  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG, PixelArt, Motion };');
+const create = new Function('window', 'localStorage', 'navigator', 'document', source +
+  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG, PixelArt, Motion, Scenery, Terrain };');
 
-function setup(saved = null) {
+function setup(saved = null, document) {
   const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
   const nav = {};
-  const api = create({ addEventListener() {} }, storage, nav);
+  const api = create({ addEventListener() {} }, storage, nav, document);
   const { GAME: g, Input: input, SAVE: save } = api;
   g.canvas = { width: 960, height: 512 };
   save.load();
@@ -872,5 +872,85 @@ test('兩種敵人在平台邊緣先收步再折返，冰凍時轉身與步伐�
     e.thaw();
     for (let i=0;i<10;i++) e.update(1/60);
     assert.equal(turn(),0);
+  }
+});
+
+// 離線畫布只記錄貼圖與填色，測試不依賴瀏覽器或第三方套件。
+function sceneryCanvas() {
+  const ctx = {
+    canvas: {}, save() {}, restore() {}, translate() {}, fillRect() {},
+    createLinearGradient: () => ({addColorStop() {}}),
+    createRadialGradient: () => ({addColorStop() {}})
+  };
+  ctx.canvas.getContext = () => ctx;
+  return ctx.canvas;
+}
+
+test('遠景按關卡快取，跨過捲動接縫時三層皆覆蓋整個視窗', () => {
+  const {Scenery,LEVEL} = setup(null,{createElement:sceneryCanvas});
+  function frames(camera) {
+    const images=[];
+    Scenery.draw({save() {}, restore() {}, drawImage(...args) { images.push(args); }},1,camera,1.5);
+    return images;
+  }
+  const original=frames(0);
+  assert.equal(original.length,4);
+  for (const camera of [1043.5,2100,3130.75,4850]) {
+    const shots=frames(camera);
+    for (const [layer] of original) {
+      const parts=shots.filter(([img])=>img===layer);
+      assert.ok(parts.length>=1 && parts.length<=2);
+      let right=0;
+      for (const [,x,,width] of parts) {
+        assert.ok(x<=right+1e-6);
+        right=x+width;
+      }
+      assert.ok(right>=960);
+    }
+  }
+  LEVEL.selectCampaign(1);
+  assert.notEqual(frames(0)[0][0],original[0][0]);
+});
+
+test('十關靜態地形只畫在格內，跨區塊的相鄰地面沒有多餘側框', () => {
+  const {g,LEVEL,Terrain,CONFIG}=setup(null,{createElement:sceneryCanvas});
+  const W=CONFIG.TILE;
+  const draw=Terrain.draw;
+  let seams=0;
+  Terrain.draw=(_,index,x,y,col,row,edges,snow)=>{
+    if (col>0 && col%16===0 && LEVEL.tileAt(col-1,row).type==='solid') {
+      assert.equal(edges.left,false);
+      seams++;
+    }
+    const ctx={fillRect(a,b,w,h) {
+      if (a<x || a+w>x+W || b<y-4 || b+h>y+W || w<0 || h<0) {
+        assert.fail(JSON.stringify({index,col,row,x,y,a,b,w,h}));
+      }
+    }};
+    draw(ctx,index,x,y,col,row,edges,snow);
+  };
+  for (const route of [0,1]) {
+    LEVEL.selectCampaign(route);
+    for(let i=0;i<5;i++) {
+      LEVEL.load(i);
+      g.currentLevel=i;
+      for (let col=0;col<LEVEL.width;col+=16) g.buildChunk(col,16*W);
+    }
+  }
+  assert.ok(seams>0);
+});
+
+test('雲層、風車與窗火在暫停時保持原相位，重新開關卡時重設', () => {
+  const {g,save,tick}=setup();
+  save.data.unlocked=5;
+  for (let i=0;i<5;i++) {
+    g.startLevel(i);
+    assert.equal(g.fxTime,0);
+    tick(6);
+    const t=g.fxTime;
+    assert.ok(t>0);
+    g.pause();
+    tick(12);
+    assert.equal(g.fxTime,t);
   }
 });

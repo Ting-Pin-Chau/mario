@@ -1,35 +1,220 @@
 const VIEW_W = 960, VIEW_H = 512;
-// 主題配色：每關地塊／磚塊的色調（theme 1 草原＝原始棕／綠，不做色調）
-// tint：疊加在 ground／brick 圖片上的色調（半透明覆蓋）；fallback：圖片載入失敗時的程序繪製色
-const THEMES = {
-  1: { tint: null,                            fallback: '#c84c0c', fallbackTop: '#e07840' }, // 草原：棕／綠
-  2: { tint: '#e8c170', alpha: 0.55,          fallback: '#d9b36a', fallbackTop: '#e8cd8f' }, // 沙漠：砂黃
-  3: { tint: '#dcefff', alpha: 0.60,          fallback: '#cfe8f7', fallbackTop: '#e8f6ff' }, // 雪地：白／藍
-  4: { tint: '#e6f2ff', alpha: 0.50,          fallback: '#dceafa', fallbackTop: '#f2faff' }, // 空中：淡白／藍
-  5: { tint: '#5a5a72', alpha: 0.60,          fallback: '#4a4a5e', fallbackTop: '#6a6a80' }  // 城堡：深灰／紫
-};
+// 地形和角色使用相同的左上光源。只有露出的邊緣加輪廓，連續地面不畫格線。
+const Terrain = (() => {
+  // 每種材質依序為輪廓、背光、底色、受光面、亮邊。
+  const materials = [
+    ['#45213a','#743341','#a24b35','#c66939','#ea9952'],
+    ['#662f3d','#a74c33','#d46f38','#ee9748','#ffc96c'],
+    ['#24376d','#36589a','#457fc1','#70c9ec','#bafaff'],
+    ['#322554','#52357d','#7452a5','#a581d6','#e0b4f4'],
+    ['#1a142e','#322241','#483652','#685374','#9e7d90']
+  ];
+  const caps = [
+    ['#21423c','#187448','#51b33e','#a1de45','#e8ff91'],
+    ['#71313b','#b6532d','#f89535','#ffcc5a','#fff6ae'],
+    ['#2a477f','#407eb8','#67cbf6','#bcf6ff','#ffffff'],
+    ['#4e347e','#7362bd','#ac9bf4','#f8deff','#fffdf1'],
+    ['#1b1028','#812e40','#e45133','#ff9544','#ffdc81']
+  ];
+  const clay = ['#402039','#852d35','#c44b32','#f08045','#ffc377'];
 
-// 色調圖片快取：把 ground／brick 圖預先調色成各主題版本（離線 canvas，只生成一次）
-const TINT_CACHE = {};
-function getTintedImg(name, theme) {
-  const t = THEMES[theme];
-  if (!t || !t.tint) return ASSETS.get(name); // 草原：直接用原圖
-  const key = name + '|' + theme;
-  if (TINT_CACHE[key]) return TINT_CACHE[key];
-  const img = ASSETS.get(name);
-  if (!img) return null;
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const cx = c.getContext('2d');
-  cx.drawImage(img, 0, 0);
-  cx.globalCompositeOperation = 'source-atop'; // 只染圖內不透明像素
-  cx.globalAlpha = t.alpha;
-  cx.fillStyle = t.tint;
-  cx.fillRect(0, 0, c.width, c.height);
-  TINT_CACHE[key] = c;
-  return c;
-}
+  function masonry(box,p,row,col) {
+    box(p[0],0,0,32,32);
+    for (let n=0;n<2;n++) {
+      const y=n*16;
+      const edges=n ? [0,9,32] : [0,22,32];
+      for (let i=0;i<2;i++) {
+        const x=edges[i], w=edges[i+1]-x-1;
+        box(p[1],x,y,w,15);
+        box(p[2],x+1,y+1,w-3,11);
+        box(p[3],x+1,y,w-2,2);
+        box(p[3],x,y+2,2,8);
+        box(p[4],x+2,y,4,1);
+        box(p[1],x+w-5,y+11,3,2);
+        if (w>15) {
+          const v=(col*5+row*7+n)%8;
+          box(p[1],x+6+v,y+7,3,1);
+          box(p[3],x+5+v,y+8,3,1);
+        }
+      }
+    }
+  }
+
+  function stone(box,p,v) {
+    box(p[1],0,0,32,32);
+    // 不規則的土石切面，上緣留一線反光。
+    const a=9+v,b=22-v;
+    for (const [x,y,w,h] of [[0,0,a,12],[a+1,0,31-a,11],[0,13,b,18],[b+1,12,31-b,19]]) {
+      const d=2+(x+y+v)%3;
+      box(p[2],x+1,y,w-2,h-1);
+      box(p[2],x,y+2,w,h-5);
+      box(p[3],x+d,y,w-d-1,2);
+      box(p[3],x+1,y+2,2,Math.floor(h/2));
+      box(p[4],x+d,y,4,1);
+      box(p[3],x+d,y+4,3,2);
+      box(p[1],x+w-4,y+h-4,3,2);
+    }
+  }
+
+  function sandstone(box,p,v) {
+    box(p[2],0,0,32,32);
+    for(let i=0;i<32;i+=2) {
+      const wave=Math.round(Math.sin(Math.PI*i/32)*(v%7-3));
+      box(p[3],i,4+wave,2,9);
+      box(p[4],i,4+wave,2,1);
+      box(p[1],i,17-wave,2,4);
+      box(p[3],i,21-wave,2,2);
+      box(p[3],i,27+wave,2,5-wave);
+    }
+    box(p[1],3+v,10,4,2);
+    box(p[4],4+v,12,3,1);
+    box(p[1],19-v,23,7,2);
+  }
+
+  function crystal(box,p,v) {
+    box(p[2],0,0,32,32);
+    const peak=7+v, depth=9+v;
+    for(let i=0;i<32;i++) {
+      const side=i<peak;
+      const h=Math.round(side ? depth*i/peak : depth*(32-i)/(32-peak));
+      box(side ? p[3] : '#60afe1',i,0,1,h);
+      box(side ? '#4276b5' : p[1],i,32-h,1,h);
+      if (side && v%2===0) box(p[4],i,h,1,1);
+      if (!side) box('#568fd0',i,h,1,Math.floor((32-i)/2));
+    }
+    if (v%3===0) {
+      box(p[4],4+v,12,5,1);
+      box(p[4],6+v,10,1,5);
+    }
+  }
+
+  function rim(box,p,index,v,snow) {
+    const depth=index===4 ? 5 : 8;
+    box(p[0],0,0,32,depth+2);
+    box(p[1],0,1,32,depth);
+    box(p[2],0,1,32,depth-2);
+    box(p[3],0,1,32,3);
+    box(p[4],0,1,32,1);
+    for (let j=0;j<4;j++) {
+      const x=j*8, h=1+(v+3*j)%5;
+      box(p[4],x+1,2,h,1);
+      if (index===0) {
+        box(p[0],x,8,7,h+1);
+        box(p[1],x,6,7,h+2);
+        box(p[2],x+1,5,5,h+1);
+        box(p[3],x+2,3,2,h+1);
+        if (h>2) {
+          box(p[2],x+4,2-h,2,h-1);
+          box(p[3],x+2,1-h,2,2);
+        }
+      } else if (index===2 || index===3) {
+        const d=snow || index===3 ? h : 2*h;
+        box(p[1],x,6,7,d+2);
+        box(p[2],x+1,5,5,d+2);
+        box(p[3],x+2,4,3,d+1);
+        box(p[4],x,2,8,snow ? 5 : 1);
+        box(p[4],x+1,3,4,snow ? h+2 : 1);
+      } else {
+        box(p[2],x,depth-2,3,h);
+        box(p[3],x,depth-2,2,h-1);
+      }
+    }
+  }
+
+  function draw(ctx,index,x,y,col,row,edges,snow=false) {
+    const box=(c,a,b,w,h)=>{
+      ctx.fillStyle=c;
+      ctx.fillRect(x+a,y+b,w,h);
+    };
+    const p=materials[index];
+    const v=(col*7+row*3)%13;
+    if(index===0) stone(box,p,v);
+    else if(index===1) sandstone(box,p,v);
+    else if(index===2) crystal(box,p,v);
+    else masonry(box,p,row,col);
+    if (index===3 && edges.top && col%4===0) {
+      // 雲端石磚內鑲入菱形金飾。
+      for(let i=-5;i<=5;i++) {
+        const d=5-Math.abs(i);
+        box(p[0],14-d,17+i,2*d+3,1);
+        box(i<0?'#ffe9a0':'#d48c4a',15-d,17+i,2*d+1,1);
+      }
+      box('#fffbe1',14,15,3,3);
+    }
+    if (edges.top) {
+      box('#2b12343d',0,7,32,7);
+      rim(box,caps[index],index,v,snow);
+      if (snow) {
+        box('#e4fbff',0,7,32,5);
+        box('#ffffff',0,4,32,5);
+        box('#b6eeff',0,12,32,2);
+        box('#ffffff',5+v,10,5,1);
+      }
+    } else if (row===LEVEL.height-1) {
+      box('#21153336',0,0,32,32);
+      box('#21153329',0,16,32,16);
+    }
+    if (edges.bottom) {
+      box(p[1],0,27,32,3);
+      box(p[0],0,30,32,2);
+      box(p[3],0,26,32,1);
+      if(index===4) box('#dc633b',0,28,32,1);
+    }
+    if (edges.left) {
+      box(p[0],0,0,2,32);
+      box(p[4],2,2,1,27);
+    }
+    if (edges.right) {
+      box(p[0],30,0,2,32);
+      box(p[1],28,2,2,28);
+    }
+  }
+
+  function pedestal(ctx,index) {
+    for(let col=0;col<4;col++) {
+      draw(ctx,index,48+32*col,325,col,0,
+        {top:true,left:col===0,right:col===3,bottom:col===0 || col===3});
+    }
+    for(let col=1;col<3;col++) {
+      draw(ctx,index,48+32*col,357,col,1,{left:col===1,right:col===2,bottom:true});
+    }
+  }
+
+  // 互動方塊仍由遊戲逐幀決定位置與狀態，僅快取其外觀。
+  const blocks = new Map();
+  function block(kind) {
+    if (blocks.has(kind)) return blocks.get(kind);
+    const tile=document.createElement('canvas');
+    tile.width=tile.height=32;
+    const ctx=tile.getContext('2d');
+    const box=(c,x,y,w,h)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
+    if (kind==='brick') masonry(box,clay,0,0);
+    else {
+      const used=kind==='used';
+      const p=used ? ['#382234','#694037','#9b6250','#b68055','#e6a86a']
+                   : ['#482039','#af451b','#f49016','#ffce32','#fff5a1'];
+      box(p[0],2,0,28,32);
+      box(p[0],0,2,32,28);
+      box(p[1],2,2,28,28);
+      box(p[2],2,2,26,25);
+      box(p[3],3,3,24,20);
+      box(p[4],3,2,23,2);
+      box(p[4],2,4,2,15);
+      for (const x of [5,25]) for(const y of [5,25]) {
+        box(p[1],x,y,2,2);
+        box(p[4],x,y+2,2,1);
+      }
+      if (!used) {
+        const mark=[[11,6,10,3],[9,8,4,5],[19,8,4,6],[17,13,5,3],[14,15,5,3],[14,18,4,2],[14,22,4,4]];
+        for (const [x,y,w,h] of mark) box(p[4],x+1,y+1,w+1,h+1);
+        for (const [x,y,w,h] of mark) box(p[0],x,y,w,h);
+      }
+    }
+    blocks.set(kind,tile);
+    return tile;
+  }
+  return {draw,pedestal,block};
+})();
 
 // 主遊戲：迴圈、攝影機、碰撞判定、計分與生命系統、UI、主選單（關卡選擇＋商店）、水管傳送
 const GAME = {
@@ -50,7 +235,7 @@ const GAME = {
   popItems: [],   // 冒出的道具（金幣/蘑菇）
   debris: [],     // 磚塊碎裂碎片粒子
   castleParticles: [],     // 城堡關：餘燼／灰燼環境粒子
-  fxTime: 0,               // 城堡關：火焰搖曳／脈動計時
+  fxTime: 0,               // 場景動作與火焰搖曳計時
   castleTorches: [],       // 城堡關：弔掛火把位置（延遲計算）
   castleParticleTimer: 0,  // 城堡關：粒子生成計時器
   pipeCooldown: 0,// 水管傳送冷卻（避免傳送後立刻重複觸發）
@@ -307,7 +492,8 @@ const GAME = {
     }
     this.pipeCooldown = Math.max(0, this.pipeCooldown - dt);
 
-    // 城堡關：環境粒子（餘燼／灰燼）＋火焰搖曳計時
+    // 共用遊戲時鐘，暫停時雲、風車與窗火保持在當前畫面。
+    this.fxTime += dt;
     if (this.isCastleLevel()) this.updateCastleFx(dt);
 
     SOUND.zone(this.currentLevel, this.player.x > LEVEL.width * CONFIG.TILE / 2);
@@ -999,6 +1185,7 @@ const GAME = {
     this.renderPipeHints(ctx);
     // 城堡關：弔掛火把（畫在地磚之上、角色之下）
     if (this.isCastleLevel()) this.renderCastleTorches(ctx);
+    if (this.isCastleLevel()) this.renderCastleVignette(ctx);
     this.renderCoins(ctx);
     this.renderPopItems(ctx);
     this.renderFlag(ctx);
@@ -1008,11 +1195,8 @@ const GAME = {
     this.drawActor(ctx, this.player, alpha);
     this.renderDebris(ctx);
     this.renderFloatTexts(ctx);
-    // 城堡關：暗角漸暈＋血紅脈動＋餘燼粒子（蓋在角色上、HUD 下）
-    if (this.isCastleLevel()) {
-      this.renderCastleVignette(ctx);
-      this.renderCastleParticles(ctx);
-    }
+    // 暗角在角色和金幣後方，保留前景飄動的餘燼。
+    if (this.isCastleLevel()) this.renderCastleParticles(ctx);
     this.renderHUD(ctx);
 
     // 水管傳送淡入淡出
@@ -1043,17 +1227,7 @@ const GAME = {
     const costume = ['ice', 'fire', 'penguin', 'fly'].includes(power) ? power : 'small';
     const hero = PixelArt.sprite('marioStand', costume);
     if (hero) {
-      const rock = getTintedImg('ground', LEVELS[preview].theme || 1);
-      if (rock) {
-        for (let i=0; i<4; i++) ctx.drawImage(rock, 48+32*i, 330, 32, 32);
-        for (let i=0; i<2; i++) ctx.drawImage(rock, 80+32*i, 362, 32, 24);
-        ctx.fillStyle = '#21133057';
-        ctx.fillRect(80,362,64,5);
-        ctx.fillStyle = ['#55ba38','#ef9b3e','#86caec','#b5a4ed','#ca563d'][preview];
-        ctx.fillRect(46,325,132,9);
-        ctx.fillStyle = ['#c7f966','#ffe685','#f2ffff','#fff4ff','#ffb856'][preview];
-        ctx.fillRect(46,325,132,3);
-      }
+      Terrain.pedestal(ctx,preview);
       PixelArt.shadow(ctx, 68, 326, 88);
       ctx.drawImage(hero, 60, 150, 104, 176);
     }
@@ -1325,13 +1499,7 @@ const GAME = {
   },
 
   renderBackground(ctx) {
-    if (this.isCastleLevel()) {
-      ctx.fillStyle = LEVEL.getSkyColor();
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      this.renderCastleBackground(ctx);
-    } else {
-      Scenery.draw(ctx, this.currentLevel, this.viewX, this.pixelScale);
-    }
+    Scenery.draw(ctx, this.currentLevel, this.viewX, this.pixelScale, this.fxTime);
   },
 
   // ── 城堡關（L5）氛圍效果 ────────────────────────────────────────────
@@ -1339,46 +1507,8 @@ const GAME = {
     return (LEVELS[LEVEL.currentIndex] || {}).theme === 5;
   },
 
-  // 城堡背景：兩層視差尖塔剪影＋微弱窗火（城堡深處的恐懼感）
-  renderCastleBackground(ctx) {
-    const h = VIEW_H;
-    const layers = [
-      { parallax: 0.15, spacing: 340, color: '#251a33', hMin: 110, hVar: 60 },
-      { parallax: 0.35, spacing: 260, color: '#191024', hMin: 70,  hVar: 50 },
-    ];
-    for (const L of layers) {
-      const distance = this.viewX * L.parallax;
-      const off = distance % L.spacing;
-      const count = Math.ceil(VIEW_W / L.spacing) + 2;
-      for (let i = -1; i < count; i++) {
-        const sx = i * L.spacing - off;
-        if (sx < -160 || sx > VIEW_W + 60) continue;
-        const idx = (i + Math.floor(distance / L.spacing) + 5) % 5; // 以索引決定固定變化
-        const th = L.hMin + ((idx * 37) % 5) * (L.hVar / 5);
-        const top = h - th;
-        const tw = 84;
-        ctx.fillStyle = L.color;
-        ctx.fillRect(sx, top, tw, th);
-        // 尖塔頂
-        ctx.beginPath();
-        ctx.moveTo(sx - 6, top);
-        ctx.lineTo(sx + tw / 2, top - 40 - (idx % 2) * 18);
-        ctx.lineTo(sx + tw + 6, top);
-        ctx.closePath();
-        ctx.fill();
-        // 城垛
-        for (let c = 0; c < 4; c++) ctx.fillRect(sx + 4 + c * 21, top - 8, 12, 8);
-        // 微弱窗火：城堡深處有火光的暗示
-        const wy = top + 24 + (idx % 3) * 18;
-        ctx.fillStyle = `rgba(255, 120, 30, ${0.10 + 0.06 * Math.sin(this.fxTime * 1.3 + idx * 2.1)})`;
-        ctx.fillRect(sx + tw / 2 - 4, wy, 8, 12);
-      }
-    }
-  },
-
   // 環境粒子更新：餘燼（向上飄）＋灰燼（緩慢落下）
   updateCastleFx(dt) {
-    this.fxTime += dt;
     // 生成：約每 0.09 秒一個，上限 70
     this.castleParticleTimer -= dt;
     while (this.castleParticleTimer <= 0) {
@@ -1537,15 +1667,10 @@ const GAME = {
     canvas.height = VIEW_H;
     const ctx = canvas.getContext('2d');
     const objects = [];
-    const theme = LEVELS[LEVEL.currentIndex].theme || 1;
-    const th = THEMES[theme] || THEMES[1];
-    const groundImg = getTintedImg('ground', theme);
-    const brickImg = getTintedImg('brick', theme);
-    const rims = [
-      ['#34502b','#449f39','#94da42','#ddff85'], ['#aa542a','#ed9637','#ffca5d','#fff3ab'],
-      ['#488ab9','#60c1e7','#aff4ff','#fff'], ['#7e72b8','#a699ea','#f2e4ff','#fff'],
-      ['#281d41','#713747','#df5840','#ffbf63']
-    ][this.currentLevel];
+    const joined=(col,row)=>{
+      const type=LEVEL.tileAt(col,row).type;
+      return type==='solid' || type==='snow';
+    };
     for (let col=start; col<Math.min(start+16, LEVEL.width); col++) {
       for (let row=0; row<LEVEL.height; row++) {
         const t = LEVEL.tileAt(col, row);
@@ -1555,69 +1680,13 @@ const GAME = {
           continue;
         }
         const x = (col-start)*W, y = row*W;
-        if (t.type === 'solid') {
-          // 底部兩列用地面材質，其餘（浮空平台）用磚塊材質
-          const isGround = row >= LEVEL.height - 2;
-          const solidImg = isGround ? groundImg : brickImg;
-          if (solidImg) {
-            ctx.drawImage(solidImg, Math.round(x), y, W, W);
-            const tint = ['', '#ffb34166', '#75d9ffb0', '#bc96e699', '#45284e99'][this.currentLevel];
-            if (tint && theme === 1) {
-              ctx.fillStyle = tint;
-              ctx.fillRect(Math.round(x), y, W, W);
-              if (!LEVEL.isSolid(col, row - 1)) {
-                ctx.fillStyle = ['', '#ffdf89', '#e5ffff', '#fff1ff', '#ff925b'][this.currentLevel];
-                ctx.fillRect(Math.round(x), y, W, 4);
-              }
-            }
-          } else {
-            ctx.fillStyle = th.fallback;
-            ctx.fillRect(x, y, W, W);
-            ctx.fillStyle = th.fallbackTop;
-            ctx.fillRect(x + 2, y + 2, W - 4, 6);
-          }
-        } else if (t.type === 'snow') {
-          // 雪地塊：白雪＋藍影（企鵝滑行判定地塊）
-          ctx.fillStyle = '#e8f4fc';
-          ctx.fillRect(x, y, W, W);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(x + 2, y + 2, W - 4, 8); // 頂層雪高光
-          ctx.fillStyle = '#bcd8ea';
-          ctx.fillRect(x + 2, y + W - 10, W - 4, 8); // 底部藍影
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(x + 6, y + 14, 3, 3); // 雪花點
-          ctx.fillRect(x + 16, y + 18, 3, 3);
-          ctx.fillRect(x + 24, y + 12, 3, 3);
-          ctx.strokeStyle = '#a8c8e0';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, W - 1, W - 1);
-        }
-        if (LEVEL.tileAt(col,row-1).type !== t.type) {
-          const depth = row >= LEVEL.height-2 ? 7 : 3;
-          ctx.fillStyle = '#26113440';
-          ctx.fillRect(x,y+depth,W,3);
-          ctx.fillStyle = rims[0];
-          ctx.fillRect(x,y,W,depth+1);
-          ctx.fillStyle = rims[1];
-          ctx.fillRect(x,y,W,depth);
-          ctx.fillStyle = rims[2];
-          ctx.fillRect(x,y,W,Math.ceil(depth*0.6));
-          ctx.fillStyle = rims[3];
-          ctx.fillRect(x,y,W,1);
-          if (depth === 7) {
-            for (let j=0; j<4; j++) {
-              const h = (col*7+j*5)%3 + 1;
-              ctx.fillStyle = rims[1];
-              ctx.fillRect(x+8*j+2,y+5,4,h+1);
-              ctx.fillStyle = rims[3];
-              ctx.fillRect(x+8*j+3,y+2,h,1);
-              if (!this.currentLevel) {
-                ctx.fillStyle = rims[2];
-                ctx.fillRect(x+8*j+5,y-h,2,h);
-              }
-            }
-          }
-        }
+        const edges = {
+          top: !joined(col,row-1),
+          bottom: row<LEVEL.height-1 && !joined(col,row+1),
+          left: !joined(col-1,row),
+          right: !joined(col+1,row)
+        };
+        Terrain.draw(ctx,this.currentLevel,x,y,col,row,edges,t.type==='snow');
       }
     }
     return {canvas, objects};
@@ -1625,9 +1694,6 @@ const GAME = {
 
   renderBlock(ctx, col, row, x, y, W) {
     const t = LEVEL.tileAt(col, row);
-    const questionImg = ASSETS.get('question');
-    const usedImg = ASSETS.get('used');
-    const brickImg = getTintedImg('brick', LEVELS[LEVEL.currentIndex].theme || 1);
     // 頂起動畫：向上偏移
     let wobbleBrick = false;
     if (t.type === 'bumping') {
@@ -1644,53 +1710,11 @@ const GAME = {
     }
 
     if (t.type === 'brick' || wobbleBrick) {
-      // 可破壞磚塊：磚塊圖＋紅色調（與浮空平台區隔，提示「可撞碎」）
-      if (brickImg) {
-        ctx.drawImage(brickImg, x, y, W, W);
-        ctx.globalAlpha = 0.30;
-        ctx.fillStyle = '#c0392b';
-        ctx.fillRect(x, y, W, W);
-        ctx.globalAlpha = 1;
-      } else {
-        ctx.fillStyle = '#b03a2e';
-        ctx.fillRect(x, y, W, W);
-        ctx.fillStyle = '#d35445';
-        ctx.fillRect(x + 2, y + 2, W - 4, 6);
-        ctx.strokeStyle = '#7b241c';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 1, y + 1, W - 2, W - 2);
-      }
-    } else if (t.type === 'question' || t.type === 'bumping') {
-      // 問號塊：黃色（維持經典顏色）
-      if (questionImg) {
-        ctx.drawImage(questionImg, x, y, W, W);
-      } else {
-        ctx.fillStyle = '#ffb42c';
-        ctx.fillRect(x, y, W, W);
-        ctx.fillStyle = '#7a4a00';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('?', x + W / 2, y + W - 8);
-      }
-    } else if (t.type === 'fireBlock' || t.type === 'iceBlock') {
-      // 火焰花塊／冰凍花塊：也顯示為黃色問號塊（經典瑪利歐風格）
-      if (questionImg) {
-        ctx.drawImage(questionImg, x, y, W, W);
-      } else {
-        ctx.fillStyle = '#ffb42c';
-        ctx.fillRect(x, y, W, W);
-        ctx.fillStyle = '#7a4a00';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('?', x + W / 2, y + W - 8);
-      }
-    } else if (t.type === 'used') {
-      if (usedImg) {
-        ctx.drawImage(usedImg, x, y, W, W);
-      } else {
-        ctx.fillStyle = '#8a6d3b';
-        ctx.fillRect(x, y, W, W);
-      }
+      ctx.drawImage(Terrain.block('brick'),x,y,W,W);
+    } else if (t.type==='question' || t.type==='bumping' || t.type==='fireBlock' || t.type==='iceBlock') {
+      ctx.drawImage(Terrain.block('question'),x,y,W,W);
+    } else if (t.type==='used') {
+      ctx.drawImage(Terrain.block('used'),x,y,W,W);
     } else if (t.type === 'pipe') {
       // 水管：綠色圓柱
       this.renderPipeTile(ctx, x, y, col, row, W);
