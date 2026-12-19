@@ -1,5 +1,5 @@
 'use strict';
-// 音效產生器：跳躍、金幣、踩踏、強化、遊戲結束＋撞擊類（頂塊／受傷／蹬牆跳／龜殼）＋道具使用類（發射／起飛／滑行）
+// 音效產生器：跳躍、金幣、踩踏、強化、遊戲結束＋撞擊類（頂塊／受傷／蹬牆跳／龜殼／投射物命中）＋道具使用類（發射／起飛／滑行）
 const fs = require('fs');
 const path = require('path');
 const { SAMPLE_RATE, encodeWAV, makeSamples, sine, square, triangle, saw, lerp, expDecay, adsr } = require('./wav.js');
@@ -234,6 +234,24 @@ function sfxSlide() {
   return s;
 }
 
+// ---------- 投射物命中音效（火球／冰球打到敵人）----------
+// 清脆「啪」聲（0.09秒）：快衰減噪音＋中高音，比頂塊悶響更 Sharp
+function sfxHit() {
+  const dur = 0.09;
+  const s = makeSamples(dur);
+  const rand = mulberry32(808);
+  for (let i = 0; i < s.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const p = t / dur;
+    const freq = lerp(660, 330, p);           // 中高音下墜
+    const tone = square(t, freq) * 0.25 + triangle(t, freq * 2) * 0.15;
+    const noise = (rand() * 2 - 1) * 0.4;
+    const env = expDecay(t, 35) * 0.5;        // 極快衰減＝清脆
+    s[i] = (tone + noise) * env;
+  }
+  return s;
+}
+
 // ---------- 執行 ----------
 console.log('=== 音效產生器 ===\n');
 saveWAV(sfxJump(), path.join(OUT, 'jump.wav'));
@@ -248,4 +266,5 @@ saveWAV(sfxShell(), path.join(OUT, 'shell.wav'));
 saveWAV(sfxShoot(), path.join(OUT, 'shoot.wav'));
 saveWAV(sfxFly(), path.join(OUT, 'fly.wav'));
 saveWAV(sfxSlide(), path.join(OUT, 'slide.wav'));
+saveWAV(sfxHit(), path.join(OUT, 'hit.wav'));
 console.log('\n=== 音效完成 ===');
