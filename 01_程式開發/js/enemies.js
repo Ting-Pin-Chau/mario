@@ -45,7 +45,7 @@ class Enemy {
   // 通用物理：重力 + 地塊碰撞，撞牆或到邊緣就轉向
   walkStep(dt) {
     const oldX = this.x;
-    this.landTime = Math.max(0, this.landTime - dt);
+    const wasGrounded = this.onGround;
     this.vy += CONFIG.GRAVITY * dt;
     if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
 
@@ -82,17 +82,28 @@ class Enemy {
     }
 
     // 邊緣轉向：前方沒有地塊就轉彎（避免掉出平臺）
-    if (grounded) {
-      if (!this.onGround && impact > 95) this.landTime = 0.085;
-      this.walkPhase = (this.walkPhase + Math.abs(this.x-oldX)/36) % 1;
-    }
     this.onGround = grounded;
+    this.turnAhead = 0;
     if (grounded) {
       const aheadX = this.vx > 0 ? this.x + this.w + 2 : this.x - 2;
       const col = Math.floor(aheadX / CONFIG.TILE);
       const row = Math.floor((this.y + this.h + 4) / CONFIG.TILE);
       if (!LEVEL.isSolid(col, row)) this.vx = -this.vx;
+      else {
+        // 只預告轉身姿勢。真正反向仍取決於原本的碰牆與邊緣判定。
+        const dir = Math.sign(this.vx);
+        const bodyRow = Math.floor((this.y + this.h/2)/CONFIG.TILE);
+        for (let offset=1; offset<=7; offset++) {
+          const next = Math.floor((aheadX + dir*offset)/CONFIG.TILE);
+          if (!LEVEL.isSolid(next,row) || LEVEL.isSolid(next,bodyRow)) {
+            this.turnAhead = (8-offset)/8;
+            break;
+          }
+        }
+      }
     }
+
+    Motion.advance(this,dt,oldX,wasGrounded,impact,false);
 
     // 掉出地圖底部 → 移除
     if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
@@ -111,9 +122,9 @@ class Enemy {
     return 'walk' + Math.floor(this.walkPhase*8);
   }
 
-  drawWalk(ctx,x,y,kind) {
+  drawWalk(ctx,x,y,kind,alpha) {
     const name = kind + (this.walkPhase < 0.5 ? 1 : 2);
-    const img = PixelArt.sprite(name,'',false,this.motionPose());
+    const img = PixelArt.sprite(name,'',false,this.motionPose(),false,Motion.sample(this,alpha,false));
     if (!img) return false;
     if (this.onGround) PixelArt.shadow(ctx,x,y+this.h,this.w);
     ctx.save();
@@ -158,7 +169,7 @@ class Goomba extends Enemy {
     return CONFIG.ENEMY.STOMP_SCORE;
   }
 
-  draw(ctx, camX) {
+  draw(ctx, camX, alpha = 1) {
     const x = this.x - camX, y = this.y;
     if (this.frozen) {
       this.drawFrozen(ctx, x, y);
@@ -169,7 +180,7 @@ class Goomba extends Enemy {
       ctx.fillStyle = '#8b4513';
       ctx.fillRect(x, y + this.h - 10, this.w, 10);
     } else {
-      if (!this.drawWalk(ctx,x,y,'goomba')) {
+      if (!this.drawWalk(ctx,x,y,'goomba',alpha)) {
         // 備用：佔位圖形
         ctx.fillStyle = '#8b4513';
         ctx.fillRect(x, y, this.w, this.h);
@@ -342,14 +353,14 @@ class Koopa extends Enemy {
     return true;                                    // 行走中的烏龜：側面接觸會受傷（可從上面踩）
   }
 
-  draw(ctx, camX) {
+  draw(ctx, camX, alpha = 1) {
     const x = this.x - camX, y = this.y;
     if (this.frozen) {
       this.drawFrozen(ctx, x, y);
       return;
     }
     if (this.state === 'walk') {
-      if (!this.drawWalk(ctx,x,y,'koopa')) {
+      if (!this.drawWalk(ctx,x,y,'koopa',alpha)) {
         // 備用：佔位圖形
         ctx.fillStyle = '#2e8b57';
         ctx.fillRect(x, y + 10, this.w, this.h - 10);

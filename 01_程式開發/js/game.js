@@ -103,7 +103,7 @@ const GAME = {
       const dx = (actor.lastX-actor.x) * (1-alpha);
       const dy = (actor.lastY-actor.y) * (1-alpha);
       if (dy) ctx.translate(0, dy);
-      actor.draw(ctx, this.viewX-dx);
+      actor.draw(ctx, this.viewX-dx, alpha);
       if (dy) ctx.translate(0, -dy);
     } else actor.draw(ctx, this.viewX);
   },
@@ -283,6 +283,7 @@ const GAME = {
           p.vx = p.vy = 0;
           p.sliding = false;
           p.onGround = true;
+          p.turnTime = p.landTime = p.phaseDelta = p.approach = 0;
           this.updateCamera();
           this.snapshotMotion();
         }

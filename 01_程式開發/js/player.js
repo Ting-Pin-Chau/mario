@@ -111,7 +111,6 @@ class Player {
     const grounded = this.onGround;
     const oldX = this.x;
     const oldVX = this.vx;
-    this.landTime = Math.max(0,this.landTime-dt);
     const P = CONFIG.PLAYER;
     const level = LEVEL;
 
@@ -224,14 +223,7 @@ class Player {
     this.moveX(this.vx * dt);
     const impact = this.vy;
     this.moveY(this.vy * dt);
-    if (this.onGround) {
-      if (!grounded && impact > 130) this.landTime = 0.1;
-      // 以實際移動距離推進步伐，撞牆時不原地跑步。
-      this.walkPhase = (this.walkPhase + Math.abs(this.x - oldX) / 48) % 1;
-    } else {
-      this.landTime = 0;
-      this.walkPhase = 0;
-    }
+    Motion.advance(this,dt,oldX,grounded,impact,true);
 
     if (this.onGround) this.coyote = P.COYOTE_TIME;
 
@@ -324,7 +316,7 @@ class Player {
     return this.vy < 410 ? 'fall' : 'drop';
   }
 
-  draw(ctx, camX) {
+  draw(ctx, camX, alpha = 1) {
     // 無敵時閃爍：在無敵時間（1 秒）內正好閃爍 3 次
     if (this.invincible > 0 &&
         Math.floor(this.invincible / CONFIG.PLAYER.INVINCIBLE_TIME * 6) % 2 === 0) return;
@@ -337,7 +329,8 @@ class Player {
     const moving = !this.pivot && this.vx !== 0;
     const side = !!pose && (moving || this.pivot || this.sliding || pose === 'wall');
     const direction = moving ? Math.sign(this.vx) : this.facing;
-    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose, side);
+    const motion = pose ? Motion.sample(this,alpha,true) : null;
+    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose, side, motion);
     if (img) {
       const w = this.w + 4;
       const h = this.h;

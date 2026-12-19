@@ -10,7 +10,7 @@ const html = read('index.html');
 const files = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 const source = files.map(read).join('\n');
 const create = new Function('window', 'localStorage', 'navigator', source +
-  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG, PixelArt };');
+  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG, PixelArt, Motion };');
 
 function setup(saved = null) {
   const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
@@ -776,4 +776,101 @@ test('起步立即反向時，零速的轉身幀仍然側身', () => {
   tick();
   assert.ok(g.player.vx < 0);
   assert.match(g.player.motionPose(),/^run/);
+});
+
+test('步伐跨週期仍順向補幀，起跳保留蹬地步伐直到騰空', () => {
+  const {Player, Motion} = setup();
+  const p = new Player(4,0);
+  p.walkPhase = 46/48;
+  p.vx = 240;
+  p.onGround = true;
+  Motion.advance(p,1/60,0,true,0,true);
+  const sample = alpha => Motion.sample(p,alpha,true);
+  assert.deepEqual([0,0.25,0.5,0.75,1].map(t=>sample(t).phase),[46,47,0,1,2]);
+  p.onGround = false;
+  p.vy = -600;
+  Motion.advance(p,1/60,4,true,p.vy,true);
+  assert.equal(sample(1).phase,2);
+  assert.ok(sample(1).push>0 && sample(1).push<1);
+  for (let i=0;i<5;i++) Motion.advance(p,1/60,4,false,p.vy,true);
+  assert.equal(sample(1).push,0);
+});
+
+test('主角急轉時逐步收身，換向後再展開步伐', () => {
+  const {g, input, tick, Motion} = setup();
+  g.startLevel(0);
+  tick(10);
+  input.set('d','right',true);
+  tick(12);
+  input.set('d','right',false);
+  input.set('a','left',true);
+  const turns = [];
+  for (let i=0;i<22;i++) {
+    turns.push(Motion.sample(g.player,1,true).turn);
+    tick();
+  }
+  const pivot = turns.indexOf(1);
+  assert.equal(turns[0],0);
+  assert.ok(pivot>0 && turns.slice(0,pivot).some(t=>t>0 && t<1));
+  assert.ok(turns.slice(pivot+1).some(t=>t>0 && t<1));
+  assert.equal(turns.at(-1),0);
+  assert.ok(g.player.vx<0);
+});
+
+test('下降只在地面附近伸腳，重落地比輕落地屈膝更深，連跳立即解除緩衝', () => {
+  const {g, Motion, LEVEL, CONFIG} = setup();
+  g.startLevel(0);
+  const p = g.player;
+  const sample = () => Motion.sample(p,1,true);
+  const gap = firstGroundGap(LEVEL);
+  p.y = 14*CONFIG.TILE-p.h-18;
+  p.vy = 300;
+  p.onGround = false;
+  assert.ok(Motion.approach(p)>0);
+  p.x = gap*CONFIG.TILE;
+  assert.equal(Motion.approach(p),0);
+  p.x = 96;
+  p.onGround = true;
+  Motion.advance(p,1/60,p.x,false,160,true);
+  const light = sample().force;
+  Motion.advance(p,1/60,p.x,false,660,true);
+  assert.ok(light>0 && light<sample().force);
+  assert.equal(sample().land,0);
+  for (let i=0;i<4;i++) Motion.advance(p,1/60,p.x,true,0,true);
+  assert.ok(sample().land>0 && sample().land<10);
+  p.onGround = false;
+  p.vy = -600;
+  Motion.advance(p,1/60,p.x,true,p.vy,true);
+  assert.equal(sample().land,-1);
+  assert.equal(sample().force,0);
+});
+
+function firstGroundGap(level) {
+  for (let col=4;col<level.width;col++) if (!level.isSolid(col,14)) return col;
+  assert.fail('第一關需要有缺口');
+}
+
+test('兩種敵人在平台邊緣先收步再折返，冰凍時轉身與步伐計時停止', () => {
+  const {g, Goomba, Koopa, Motion, LEVEL, CONFIG} = setup();
+  g.startLevel(0);
+  const edge = firstGroundGap(LEVEL)*CONFIG.TILE;
+  for (const Type of [Goomba,Koopa]) {
+    const e = new Type(0,0);
+    e.x = edge-e.w-8;
+    e.y = 14*CONFIG.TILE-e.h-0.01;
+    e.vx = 60;
+    const turn = () => Motion.sample(e,1,false).turn;
+    e.update(1/60);
+    assert.ok(e.vx>0 && turn()>0 && turn()<1);
+    for (let i=0;i<10 && e.vx>0;i++) e.update(1/60);
+    assert.ok(e.vx<0);
+    assert.equal(turn(),1);
+    e.freeze();
+    const frozen = [e.walkPhase,e.turnTime];
+    e.update(1/60);
+    assert.deepEqual([e.walkPhase,e.turnTime],frozen);
+    e.thaw();
+    for (let i=0;i<10;i++) e.update(1/60);
+    assert.equal(turn(),0);
+  }
 });
