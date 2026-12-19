@@ -31,7 +31,19 @@ const PixelArt = (() => {
           Math.max(1,Math.round((w-2)*(1-k*0.86))), Math.max(1,Math.round((h-2)*(1-k*0.93))), ramp[i]);
       }
     }
-    return {box, oval, dome};
+    function segment(x, y, endX, endY, r, colors) {
+      const n = Math.max(1,Math.ceil(Math.hypot(endX-x,endY-y)/3));
+      for (const layer of [0,1,2]) {
+        const radius = r-layer;
+        for (let i=0; i<=n; i++) {
+          const cx = x+Math.round((endX-x)*i/n);
+          const cy = y+Math.round((endY-y)*i/n);
+          if (layer === 2) oval(cx-r+2,cy-r+1,r+1,r+1,colors[3]);
+          else oval(cx-radius,cy-radius,2*radius,2*radius,layer ? colors[1] : ink);
+        }
+      }
+    }
+    return {box, oval, dome, segment};
   }
 
   // 所有姿勢共用 52 × 88 的骨架，腳底在 88。額外留邊給伸出的拳頭與鞋子。
@@ -55,33 +67,158 @@ const PixelArt = (() => {
     glide:   pose( 1,  4, [ 5,79], [36,85], [-8,47], [59,45]),
     soar:    pose(-1,  5, [ 6,82], [34,83], [-7,39], [58,38])
   };
-  // 腳落地後往後推，腳跟抬起、屈膝越過支撐腳，最後向前伸展。
-  const feet = [[47,85],[41,88],[32,88],[22,88],[12,88],[5,85],
-                [ 4,79],[ 7,76],[13,75],[27,76],[41,76],[47,78]];
-  const hands = [[-3,53],[0,58],[6,61],[13,61],[22,58],[29,52],
-                 [33,50],[34,48],[30,50],[24,53],[13,50],[3,51]];
-  for (let i=0; i<12; i++) {
-    const opposite = (i+6)%12;
-    const [hx,hy] = hands[opposite];
-    poses['run'+i] = pose([-3,0,3,2,0,-2][i%6], 5,
-      feet[opposite], feet[i], [Math.max(3,hx+21),hy-4], hands[i]);
+  // 側身朝右繪製，左行時共用同一張快取圖並由角色鏡射。
+  // 每列依序是膝蓋、踝關節、鞋尖傾斜、肘部、拳頭。前後肢相差半個週期。
+  const stride = [
+    [35,65,39,79,-2, 10,48,-3,46],
+    [35,67,32,79, 0, 10,52, 0,51],
+    [32,68,25,79, 0, 13,55,10,58],
+    [28,68,18,79, 0, 18,60,24,65],
+    [23,68,11,77, 4, 24,60,35,62],
+    [18,66, 5,71, 8, 30,58,43,54],
+    [16,62, 4,68,10, 35,55,49,49],
+    [19,62, 9,65,10, 36,55,50,50],
+    [26,64,16,65, 8, 33,58,46,54],
+    [34,62,22,64, 6, 26,60,36,61],
+    [39,59,32,68, 2, 19,58,22,66],
+    [40,60,40,73,-2, 13,52, 6,56]
+  ];
+  const bounce = [0,2,2,1,-1,-3];
+  const shadowRamp = ramp => [ink,ramp[0],ramp[1],ramp[2],ramp[3]];
+
+  // 鞋跟先落地，蹬地時由腳尖支撐。逐欄畫出鞋底斜度，避免旋轉模糊。
+  function boot(brush, ankle, y, tilt, colors, floor = 87) {
+    const {box, dome} = brush;
+    dome(ankle-6,y-6,13,12,colors);
+    for (let i=0; i<20; i++) {
+      const x = ankle-6+i;
+      const sole = Math.min(floor, y+8+Math.round((i-6)*tilt/16));
+      const cut = i===0 || i===19 ? 3 : i===1 || i===18 ? 1 : 0;
+      const top = sole-10+cut+(i>12 ? 1 : 0);
+      box(x,top,1,sole-top+1,ink);
+      if (!i || i===19) continue;
+      box(x,top+1,1,sole-top-3,colors[1]);
+      box(x,top+1,1,3,colors[2]);
+      if (i>=9 && i<=16) box(x,top+1,1,2,i<13 ? colors[4] : colors[3]);
+      box(x,sole-2,1,1,colors[3]);
+    }
+  }
+
+  function profile(ctx, p, cap, suit, power) {
+    const brush = brushes(ctx);
+    const {box,oval,dome,segment} = brush;
+    const snow = power === 'penguin';
+    const fly = power === 'fly';
+    const dy = p.dy;
+    const lean = p.lean;
+    const hip = 22, shoulder = 22 + Math.round(lean*0.6);
+    const run = p.step !== undefined;
+    function joints(near) {
+      if (run) return stride[(p.step + (near ? 0 : 6)) % 12];
+      // 跑跳時保留收腿、張手、落地及滑翔姿勢，避免離地瞬間轉向鏡頭。
+      const [x,bottom] = near ? p.rearFoot : p.frontFoot;
+      const [handX,hy] = near ? p.rearHand : p.frontHand;
+      const hx = !near && hy < 41 ? Math.min(60,handX+6) : handX;
+      return [Math.round((hip+x)/2)+6, Math.min(69+dy,bottom-15),
+              x-3,bottom-9,near ? 3 : -1,
+              Math.round((shoulder+hx)/2)+(near ? -4 : 3), Math.round((49+dy+hy)/2)+6,hx,hy];
+    }
+    function leg(j, near) {
+      const [kx,ky,ax,ay,tilt] = j;
+      const ramp = near ? suit : shadowRamp(suit);
+      segment(hip,59+dy,kx,ky,7,ramp);
+      segment(kx,ky,ax,ay,6,ramp);
+      boot(brush,ax,ay,tilt,near ? leather : shadowRamp(leather));
+    }
+    function arm(j, near) {
+      const [,,,,,ex,ey,hx,hy] = j;
+      const ramp = near ? cap : shadowRamp(cap);
+      segment(shoulder+(near ? -2 : 4),48+dy,ex,ey,6,ramp);
+      segment(ex,ey,hx,hy,5,ramp);
+      dome(hx-7,hy-7,15,14,near ? white : shadowRamp(white));
+      oval(hx-5,hy,6,5,white[near ? 3 : 2]);
+      box(hx-2,hy-4,4,2,white[near ? 4 : 3]);
+    }
+    const far = joints(false), near = joints(true);
+    arm(far,false);
+    leg(far,false);
+    leg(near,true);
+    ctx.save();
+    ctx.translate(0,dy);
+    // 軀幹朝前傾，遠側手臂由肩膀後方擺出。
+    dome(shoulder-14,38,30,24,cap);
+    dome(8,50,32,17,suit);
+    if (snow) dome(27,44,15,20,white);
+    else {
+      for (let i=0; i<10; i++) {
+        box(shoulder+Math.floor(i/2),42+i,8,1,suit[1]);
+        box(shoulder+2+Math.floor(i/2),42+i,3,1,suit[3]);
+      }
+      dome(shoulder+4,49,7,7,gold);
+      box(13,56,10,5,suit[1]);
+      box(14,56,8,1,suit[4]);
+    }
+    // 側臉的視線、鼻尖與帽簷指向行進方向。耳朵和後髮落在背光側。
+    ctx.translate(lean,0);
+    dome(4,12,36,29,leather);
+    oval(5,29,13,11,leather[0]);
+    oval(9,35,14,7,leather[1]);
+    dome(15,14,30,30,skin,'#512038');
+    oval(23,19,20,18,skin[3]);
+    oval(24,29,10,6,'#ff8970');
+    dome(11,24,13,13,skin,'#672536');
+    oval(15,28,6,6,'#bc5044');
+    box(17,31,4,2,skin[2]);
+    oval(20,17,6,11,leather[1]);
+    oval(31,20,11,13,'#fffdea');
+    oval(35,21,7,12,'#223261');
+    oval(35,21,7,9,ink);
+    box(37,30,4,2,'#42bff9');
+    box(36,22,3,3,'#fff');
+    for (let i=0;i<4;i++) box(29+3*i,18+i,4,2,leather[0]);
+    oval(33,35,11,7,'#731e36');
+    box(35,36,7,2,'#fff2cb');
+    box(36,39,5,2,'#ff7464');
+    oval(27,32,20,6,'#41192c');
+    oval(29,32,13,2,leather[1]);
+    dome(39,27,13,10,snow ? gold : skin,'#933e35');
+    box(43,28,4,2,'#fff4bf');
+
+    dome(3,1,40,20,cap);
+    box(9,8,3,2,cap[4]);
+    box(13,6,7,2,'#fffae2');
+    box(19,5,5,1,'#fffae2');
+    oval(4,13,36,6,cap[1]);
+    oval(26,13,27,6,ink);
+    oval(25,12,27,5,cap[3]);
+    box(32,13,15,1,cap[4]);
+    if (fly) {
+      box(5,9,34,4,leather[0]);
+      dome(28,3,15,14,gold);
+      dome(30,5,11,10,aqua);
+      box(32,6,4,2,'#fff');
+    } else if (snow) {
+      oval(30,5,8,9,'#fff');
+      box(34,7,3,5,ink);
+      oval(38,11,15,6,gold[3]);
+    } else {
+      dome(30,4,10,11,gold);
+      oval(33,6,5,7,cap[0]);
+      box(35,7,1,5,'#fff');
+      box(34,9,3,1,'#fff');
+    }
+    ctx.restore();
+    arm(near,true);
+  }
+
+
+  for (let step=0; step<stride.length; step++) {
+    poses['run'+step] = {step, dy:bounce[step%6], lean:5};
   }
 
   // 每段肢體以像素圓連成，屈膝時保持褲腳、鞋面、手套與衣袖連接。
-  function limbs(ctx, p, cap, suit, running) {
-    const {box, oval, dome} = brushes(ctx);
-    function segment(x, y, endX, endY, r, colors) {
-      const n = Math.max(1,Math.ceil(Math.hypot(endX-x,endY-y)/3));
-      for (const layer of [0,1,2]) {
-        const radius = r-layer;
-        for (let i=0; i<=n; i++) {
-          const cx = x+Math.round((endX-x)*i/n);
-          const cy = y+Math.round((endY-y)*i/n);
-          if (layer === 2) oval(cx-r+2,cy-r+1,r+1,r+1,colors[3]);
-          else oval(cx-radius,cy-radius,2*radius,2*radius,layer ? colors[1] : ink);
-        }
-      }
-    }
+  function limbs(ctx, p, cap, suit) {
+    const {box, oval, dome, segment} = brushes(ctx);
     function leg([x,bottom], near) {
       const hip = near ? 22 : 30;
       const knee = Math.round((x+hip)/2)+Math.max(2,Math.round((87-bottom)/2));
@@ -95,7 +232,7 @@ const PixelArt = (() => {
       box(x-3,y+3,6,1,'#ffdb82');
     }
     function arm([x,y], near) {
-      const shoulder = near === running ? 12 : 40;
+      const shoulder = near ? 40 : 12;
       const elbow = Math.round((shoulder+x)/2) + (shoulder < 26 ? -4 : 4);
       const bend = Math.round((49+p.dy+y)/2) + (y < 44 ? 3 : 6);
       segment(shoulder,48+p.dy,elbow,bend,6,cap);
@@ -110,20 +247,18 @@ const PixelArt = (() => {
     return () => arm(p.frontHand,true);
   }
 
-  function player(ctx, name, power, blink, poseName) {
+  function player(ctx, name, power, blink, poseName, side) {
     const {box, oval, dome} = brushes(ctx);
     const fly = power === 'fly', snow = power === 'penguin';
     const cap = fly ? leather : snow ? teal : power === 'ice' ? aqua : power === 'fire' ? white : red;
     const suit = power === 'fire' ? red : snow ? teal : blue;
     const p = poses[poseName];
     const jump = name === 'marioJump';
-    const run = name.startsWith('marioRun');
-    const step = name === 'marioRun1' ? 1 : name === 'marioRun3' ? -1 : 0;
-    const stride = jump ? 4 : step ? 3 : 0;
+    if (p && (side || p.step !== undefined)) return profile(ctx,p,cap,suit,power);
 
     let frontArm;
     if (p) {
-      frontArm = limbs(ctx,p,cap,suit,run);
+      frontArm = limbs(ctx,p,cap,suit);
       ctx.save();
       ctx.translate(Math.round(p.lean/2),p.dy);
     } else {
@@ -131,7 +266,7 @@ const PixelArt = (() => {
       ctx.globalCompositeOperation = 'source-atop';
       box(0, 56, 52, 32, ink);
       for (const side of [-1,1]) {
-        const x = side < 0 ? 10-stride : 30+stride;
+        const x = side < 0 ? 10 : 30;
         box(x, 62, 12, 15, suit[1]);
         box(x+1, 64, 8, 10, suit[2]);
         box(x+2, 65, 3, 7, suit[3]);
@@ -141,9 +276,8 @@ const PixelArt = (() => {
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 75, 52, 13);
       for (const side of [-1, 1]) {
-        const foot = (side < 0 ? 10-stride : 30+stride) - 3;
-        const lift = jump ? (side < 0 ? 5 : 1) : Math.max(0, side*step*4);
-        const y = 75-lift;
+        const foot = (side < 0 ? 10 : 30) - 3;
+        const y = 75;
         const w = 18;
         box(foot+2,y,w-5,6,ink);
         box(foot+3,y+1,w-7,4,leather[2]);
@@ -169,7 +303,7 @@ const PixelArt = (() => {
       box(x+2, 52, 2, 2, '#fff');
       if (p) continue;
       const hand = s === -1 ? 1 : 39;
-      const y = jump && s > 0 ? 39 : 52 + step*s*4;
+      const y = 52;
       dome(hand+1, y-6, 11, 14, cap);
       dome(hand, y+1, 12, 12, white);
       oval(hand+(s === -1 ? 8 : 0), y+3, 4, 6, '#cde3fa');
@@ -210,7 +344,7 @@ const PixelArt = (() => {
         box(x+4, y+1, 3, 3, '#fff');
       }
       box(x, y-2, 9, 2, '#502339');
-      box(x+(run ? (x < 25 ? 5 : 0) : 2), y-(run ? 1 : 3), 5, 2, '#502339');
+      box(x+2, y-3, 5, 2, '#502339');
     }
     oval(21, 35, 13, jump ? 8 : 6, '#611c35');
     oval(24, 38, 7, jump ? 4 : 2, '#ff6969');
@@ -256,68 +390,86 @@ const PixelArt = (() => {
     }
   }
 
+  // 敵人以八相步態巡邏。近腳與遠腳錯開四格，手和同側腳反向。
+  const patrol = [
+    // 腳踝位置、抬腳高度、鞋尖斜度、手腕位置
+    [ 13,0,-1, -14, -3], [  4,0,0, -7, 3],
+    [ -5,0, 0,   3,  5], [-14,3,5, 12, 0],
+    [-17,9, 8,  15, -6], [ -9,11,7, 9,-3],
+    [  3,9, 4,  -1,  3], [ 13,5,0,-10, 1]
+  ];
+
   function enemy(ctx, name, action) {
-    const {box, oval, dome} = brushes(ctx);
+    const brush = brushes(ctx);
+    const {box, oval, dome, segment} = brush;
     const green = ['#073344','#075749','#09904d','#4dca4b','#b5ef61'];
     const shell = name.startsWith('koopa');
-    const width = shell ? 60 : 56;
-    const height = shell ? 80 : 56;
-    const step = action.startsWith('walk') ? Number(action.slice(4)) : 0;
-    const angle = step * Math.PI / 4;
-    const swing = Math.round(7*Math.cos(angle));
-    const bounce = Math.abs(Math.sin(angle));
-    const airborne = action === 'up' || action === 'down';
-    const land = action === 'touch';
-    // 每次跨步有短暫的騰空段，兩腳同時離地的幅度最多四個遊戲像素。
-    const hop = land || airborne ? 0 : Math.round(bounce*bounce*(shell ? 6 : 8));
-    const bob = land ? 5 : -hop;
-    const lean = land ? 0 : airborne ? 1 : Math.round(2*Math.cos(angle));
-    for (const side of [-1,1]) {
-      const stride = airborne ? 4 : land ? 3 : swing*side;
-      const foot = Math.round(width/2) + side*(shell ? 16 : 15) + stride;
-      const lift = airborne ? (action === 'up' ? 8 : 1) :
-        land ? 0 : hop + Math.round(Math.max(0,side*Math.sin(angle))*6);
-      const y = height-lift;
-      dome(foot-9,y-12,19,12,shell ? gold : leather);
-      box(foot-7,y-3,15,2,ink);
-      box(foot-4,y-9,6,2,shell ? '#fff7bc' : leather[4]);
-    }
-    ctx.save();
-    ctx.translate(lean,bob);
-    if (shell) {
-      for (const side of [-1,1]) {
-        const hand = 30+side*26;
-        const y = airborne ? (action === 'up' ? 25 : 33) : 41-side*swing;
-        dome(hand-6,y,13,17,gold);
+    const walk = action.startsWith('walk');
+    const step = walk ? Number(action.slice(4)) : 0;
+    const hop = walk ? [0,-2,1,4][step%4] : action === 'touch' ? -4 : 0;
+    const sole = shell ? 79 : 55;
+    const hip = shell ? 28 : 26;
+    const back = !walk ? [-12,action === 'up' ? 10 : 0,4,-12,-9] : patrol[(step+4)%8];
+    const front = !walk ? [9,action === 'up' ? 5 : 0,-1,14,-5] : patrol[step];
+
+    function foot([dx,lift,angle],near) {
+      const colors = shell ? gold : leather;
+      const ramp = near ? colors : shadowRamp(colors);
+      const x = hip+dx, y = sole-8-lift;
+      if (shell) {
+        segment(hip,57-hop,hip+Math.round(dx/2)+5,63-hop,6,ramp);
+        segment(hip+Math.round(dx/2)+5,63-hop,x,y,5,ramp);
       }
-      dome(9, 3, 42, 29, gold);
-      dome(1, 24, 58, 48, white);
-      dome(3, 24, 54, 43, green, '#153435');
-      dome(15, 31, 30, 30, green, '#134445');
-      box(13,32,4,2,'#faffba');
-      box(17,30,8,2,'#faffba');
-      for (const x of [7,45]) oval(x,43,7,10,green[1]);
+      boot(brush,x,y,angle,ramp,sole);
+    }
+    function arm([,,,dx,dy],near) {
+      const ramp = near ? gold : shadowRamp(gold);
+      const x = 34+dx, y = 48+dy-hop;
+      segment(34,36-hop,32+Math.round(dx/2),46-hop,5,ramp);
+      segment(32+Math.round(dx/2),46-hop,x,y,5,ramp);
+      dome(x-6,y-6,13,13,ramp);
+    }
+    foot(back,false);
+    if (shell) arm(back,false);
+    ctx.save();
+    ctx.translate(0,-hop);
+    if (shell) {
+      // 背甲在後、胸腹在前，頭部從頸部向前探出。
+      dome(15,23,35,39,gold);
+      dome(28,3,31,28,gold);
+      dome(42,17,22,14,gold);
+      box(54,22,3,2,leather[0]);
+      box(48,28,11,2,leather[1]);
+      dome(1,19,37,44,white);
+      dome(2,21,31,39,green);
+      dome(6,29,21,23,green,'#134445');
+      box(11,26,7,2,'#efffb5');
+      box(7,29,4,2,'#ddff9c');
+      oval(40,8,12,13,'#fffee4');
+      oval(46,9,6,11,ink);
+      box(47,10,3,3,'#fff');
+      for (let i=0;i<4;i++) box(39+3*i,6+i,4,3,ink);
     } else {
-      dome(1, 3, 54, 47, leather);
-      dome(10, 32, 36, 20, skin);
-      oval(20,39,16,5,ink);
-      box(22,38,3,4,'#fff');
-      box(31,38,3,4,'#fff');
+      dome(2,3,50,42,leather);
+      oval(6,31,18,10,leather[1]);
+      dome(18,29,38,19,skin);
+      oval(36,36,19,6,ink);
+      box(46,35,4,5,'#fff');
+      box(47,40,2,2,'#fff');
       box(12,12,5,2,'#fff2aa');
       box(17,10,9,2,'#ffe69b');
-    }
-    for (const x of shell ? [16,33] : [11,31]) {
-      const y = shell ? 12 : 19;
-      oval(x, y, 12, 14, '#fff9dd');
-      oval(x+5,y+2,6,11,ink);
-      box(x+6,y+3,3,3,'#fff');
-      for (let i=0; i<5; i++) box(x-1+3*i, y-2+(x>25 ? 4-i : i), 3, 3, ink);
+      oval(32,16,15,16,'#fff9dd');
+      oval(40,18,7,13,ink);
+      box(41,20,3,3,'#fff');
+      for (let i=0;i<6;i++) box(29+3*i,12+i,4,4,ink);
     }
     ctx.restore();
+    foot(front,true);
+    if (shell) arm(front,true);
   }
 
-  function sprite(name, power = '', blink = false, poseName = '') {
-    const key = name + power + (blink ? '-' : '') + poseName;
+  function sprite(name, power = '', blink = false, poseName = '', side = false) {
+    const key = [name, power, blink, poseName, side].join('|');
     if (cache.has(key)) return cache.get(key);
     const base = ASSETS.get(name);
     if (!base) return null;
@@ -332,7 +484,7 @@ const PixelArt = (() => {
       // 保留原幀的衣料底色，四肢改用關節姿勢繪製。
       ctx.drawImage(base, 8, 24, 10, 6, 16, 48+poses[poseName].dy, 20, 12);
     } else if (hero) ctx.drawImage(base, 0, 0, c.width, c.height);
-    if (hero) player(ctx, name, power, blink, poseName);
+    if (hero) player(ctx, name, power, blink, poseName, side);
     else enemy(ctx, name, poseName);
     cache.set(key, c);
     return c;

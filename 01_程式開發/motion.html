@@ -29,7 +29,7 @@
   <header><h1>五境大冒險　角色動作預覽</h1><a href="index.html">進入遊戲 →</a></header>
   <nav aria-label="動作控制">
     <button data-mode="auto" aria-pressed="true">連續跑跳</button>
-    <button data-mode="run" aria-pressed="false">跑步</button>
+    <button data-mode="run" aria-pressed="false">側身跑步</button>
     <button data-mode="jump" aria-pressed="false">跳躍</button>
     <button id="flip">切換方向 ⇄</button>
     <select id="speed" aria-label="播放速度"><option value=".25">0.25 倍速</option><option value=".5" selected>0.5 倍速</option><option value="1">正常速度</option></select>
@@ -106,9 +106,10 @@
       const hero=a instanceof Player;
       a.onGround=!air;
       a.facing=sign;
-      a.vx=sign*(mode==='jump' && hero ? 0 : hero ? 180 : 60);
+      const pace=hero ? CONFIG.PLAYER.SPEED : CONFIG.ENEMY.WALK_SPEED;
+      a.vx=sign*(mode==='jump' && hero ? 0 : pace);
       a.vy=air ? -660+1500*elapsed : 0;
-      a.walkPhase=(t*(hero ? 180/48 : 60/36))%1;
+      a.walkPhase=(time*pace/(hero ? 48 : 36))%1;
       a.landTime=mode!=='run' && elapsed>=0.88 ? Math.max(0,0.98-elapsed) : 0;
       a.x=-a.w/2; a.y=-a.h;
       ctx.fillStyle=sky;
@@ -118,7 +119,10 @@
       ctx.fillStyle='#96d9c6';
       ctx.fillRect(0,186,300,3);
       ctx.fillStyle='#345374';
-      for (let x=0;x<300;x+=25) ctx.fillRect(x,192,15,3);
+      // 預覽卡片的鏡頭跟隨角色，地面刻度補足縮短的移動距離。
+      const distance=((time+travelOffset)%span-span/2)*sign;
+      const shift=mode==='jump' ? 0 : (center-150-2*pace*distance)%25;
+      for (let x=shift-25;x<300;x+=25) ctx.fillRect(x,192,15,3);
       if (air) PixelArt.shadow(ctx,center-20,186,40);
       ctx.save();
       ctx.translate(center,186-lift);
@@ -135,6 +139,7 @@
     last=now;
     requestAnimationFrame(frame);
   }
+  if (location.hash === '#run') document.querySelector('[data-mode=run]').click();
   ASSETS.load(()=>requestAnimationFrame(frame));
 </script>
 </body>

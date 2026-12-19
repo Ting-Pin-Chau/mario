@@ -10,7 +10,7 @@ const html = read('index.html');
 const files = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 const source = files.map(read).join('\n');
 const create = new Function('window', 'localStorage', 'navigator', source +
-  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG };');
+  '\nreturn { GAME, LEVEL, LEVELS, CAMPAIGNS, SAVE, Input, Player, Koopa, Goomba, SOUND, ASSETS, CONFIG, PixelArt };');
 
 function setup(saved = null) {
   const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
@@ -683,4 +683,97 @@ test('動作預覽共用正式程式並可離線載入', () => {
   for (const [,file] of preview.matchAll(/<script src="([^"]+)"/g)) assert.ok(files.includes(file));
   for (const [,code] of preview.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(code);
   assert.doesNotMatch(preview,/localStorage|https?:\/\//);
+});
+
+// 擷取實際 draw 的方向和姿勢，確認煞車時不會先轉身往後滑。
+function observeMotion(api) {
+  let result;
+  api.PixelArt.shadow = () => {};
+  api.PixelArt.sprite = (name, power, blink, pose, side) => {
+    result = {name, power, pose, side};
+    return {width: 84, height: 100};
+  };
+  const ctx = {
+    save() {}, restore() {}, translate() {}, drawImage() {},
+    scale(x,y) { result.mirror = [x,y]; }
+  };
+  return actor => {
+    result = null;
+    actor.draw(ctx,0);
+    assert.ok(result);
+    return result;
+  };
+}
+
+test('六種造型由右跑急停再左跑，畫面跟隨速度，瞄準方向仍跟隨輸入', () => {
+  for (const kind of ['small','big','fire','ice','penguin','fly']) {
+    const api = setup();
+    const {g, input, tick} = api;
+    const observe = observeMotion(api);
+    g.startLevel(0);
+    const p = g.player;
+    if (kind === 'big') p.grow();
+    else if (kind !== 'small') p.getFlower(kind);
+    tick(10);
+    assert.equal(observe(p).side,false);
+    input.set('d','right',true);
+    tick(12);
+    input.set('d','right',false);
+    input.set('a','left',true);
+    const poses = new Set();
+    for (let i=0;i<18;i++) {
+      const image = observe(p);
+      assert.deepEqual(image.mirror,[Math.sign(p.vx),1]);
+      assert.equal(image.side,true,kind);
+      assert.equal(image.power,p.power);
+      if (image.pose === 'brake') assert.equal(p.facing,-1);
+      poses.add(image.pose === 'brake' ? 'brake' : Math.sign(p.vx));
+      tick();
+    }
+    assert.deepEqual([...poses],[1,'brake',-1]);
+    input.set('w','jump',true);
+    tick(3);
+    assert.equal(observe(p).side,true);
+    assert.deepEqual(observe(p).mirror,[-1,1]);
+  }
+});
+
+test('原地跳保持正面，兩種敵人左右巡邏的八幀皆沿行進方向繪製', () => {
+  const api = setup();
+  const observe = observeMotion(api);
+  const p = new api.Player(0,0);
+  p.vy = -400;
+  assert.equal(observe(p).side,false);
+  for (const Type of [api.Goomba,api.Koopa]) {
+    const e = new Type(0,0);
+    e.onGround = true;
+    for (let frame=0;frame<8;frame++) {
+      e.walkPhase = frame/8;
+      for (const sign of [-1,1]) {
+        e.vx = sign*60;
+        const image = observe(e);
+        assert.equal(image.pose,'walk'+frame);
+        assert.deepEqual(image.mirror,[sign,1]);
+      }
+    }
+  }
+});
+
+test('起步立即反向時，零速的轉身幀仍然側身', () => {
+  const api = setup();
+  const {g, input, tick} = api;
+  const observe = observeMotion(api);
+  g.startLevel(0);
+  tick(10);
+  input.set('d','right',true);
+  tick();
+  input.set('d','right',false);
+  input.set('a','left',true);
+  tick();
+  assert.equal(g.player.vx,0);
+  assert.equal(observe(g.player).side,true);
+  assert.deepEqual(observe(g.player).mirror,[-1,1]);
+  tick();
+  assert.ok(g.player.vx < 0);
+  assert.match(g.player.motionPose(),/^run/);
 });

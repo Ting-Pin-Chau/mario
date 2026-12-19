@@ -22,6 +22,7 @@ class Player {
     this.dead = false;
     this.walkPhase = 0;
     this.landTime = 0;
+    this.pivot = false;
     this.blinkClock = 0;
     // 初始為小形態
     this.w = P.SMALL_WIDTH;
@@ -109,6 +110,7 @@ class Player {
     this.blinkClock = (this.blinkClock + dt) % 3.8;
     const grounded = this.onGround;
     const oldX = this.x;
+    const oldVX = this.vx;
     this.landTime = Math.max(0,this.landTime-dt);
     const P = CONFIG.PLAYER;
     const level = LEVEL;
@@ -156,6 +158,9 @@ class Player {
         else this.vx -= Math.sign(this.vx) * fr;
       }
     }
+
+    // 反向加速恰好停在零的那一幀保持側身，不插入正面待機圖。
+    this.pivot = dir * oldVX < 0 && Math.abs(this.vx) < 0.001;
 
     // --- 貼牆偵測（身體上、中、下三個點）---
     this.wallDir = 0;
@@ -305,8 +310,8 @@ class Player {
     if (this.onGround) {
       if (this.sliding) return 'slide';
       if (this.landTime > 0) return this.landTime > 0.05 ? 'land' : 'recover';
-      if (this.vx*this.facing < -30) return 'brake';
-      return Math.abs(this.vx)>20 ? 'run'+Math.floor(this.walkPhase*12) : '';
+      if (this.pivot || this.vx*this.facing < 0) return 'brake';
+      return this.vx !== 0 ? 'run'+Math.floor(this.walkPhase*12) : '';
     }
     if (this.wallSliding && this.wallDir && this.vy >= 0) return 'wall';
     if (this.flyBoostUsed && this.power === 'fly' && this.vy >= 0) {
@@ -328,7 +333,11 @@ class Player {
     const pose = this.motionPose();
     const frame = [1,2,3,2][Math.floor(this.walkPhase*4)];
     const name = !this.onGround ? 'marioJump' : pose.startsWith('run') ? 'marioRun'+frame : 'marioStand';
-    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose);
+    // 過彎煞車時按實際速度決定側臉方向，瞄準與碰撞仍由原本的物理狀態決定。
+    const moving = !this.pivot && this.vx !== 0;
+    const side = !!pose && (moving || this.pivot || this.sliding || pose === 'wall');
+    const direction = moving ? Math.sign(this.vx) : this.facing;
+    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose, side);
     if (img) {
       const w = this.w + 4;
       const h = this.h;
@@ -337,7 +346,7 @@ class Player {
       if (this.onGround) PixelArt.shadow(ctx, x, y+this.h, this.w);
       ctx.save();
       ctx.translate(x + this.w/2, y + this.h);
-      ctx.scale(this.facing, 1);
+      ctx.scale(direction, 1);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(img, -w/2-extraX, -h-extraY, w+2*extraX, h+extraY);
       ctx.restore();
@@ -353,7 +362,7 @@ class Player {
       ctx.fillStyle = '#ffccaa';
       ctx.fillRect(x + 4, y + 10, this.w - 8, 12);
       ctx.fillStyle = '#000';
-      const eyeX = this.facing === 1 ? x + this.w - 10 : x + 6;
+      const eyeX = direction === 1 ? x + this.w - 10 : x + 6;
       ctx.fillRect(eyeX, y + 12, 4, 6);
     }
 
