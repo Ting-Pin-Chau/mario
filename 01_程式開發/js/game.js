@@ -64,6 +64,10 @@ const GAME = {
   prevMenuR: false,
   menuMsg: '',                // 主選單提示訊息
   menuMsgTimer: 0,
+  paused: false,              // 暫停中（遊戲中按 P 切換）
+  shakeTimer: 0,              // 畫面震動剩餘時間（秒）
+  shakeMag: 0,                // 畫面震動幅度（像素）
+  shakeDur: 1,                // 畫面震動原始持續時間（衰減用）
   shopCursor: 0,              // 商店頁面游標位置（0~5）
   prevShopL: false,           // 商店左右鍵邊界偵測
   prevShopR: false,
@@ -146,6 +150,9 @@ const GAME = {
     this.transitionInLevel = false;
     this.pipeHintPipe = null;
     this.flagTopBonusGiven = false;
+    this.paused = false;
+    this.shakeTimer = 0;
+    this.shakeMag = 0;
   },
 
   restart() {
@@ -164,8 +171,30 @@ const GAME = {
     this.state = 'playing';
   },
 
+  // 音量按鍵：［ ］＝音效音量、－ ＝＝音樂音量（所有狀態都生效，即時存檔）
+  handleVolumeKeys() {
+    const STEP = 0.05;
+    let changed = false;
+    if (Input.consume('sfxup'))   { SOUND.setSfxVolume(SAVE.getVol('sfx') + STEP); changed = true; }
+    if (Input.consume('sfxdown')) { SOUND.setSfxVolume(SAVE.getVol('sfx') - STEP); changed = true; }
+    if (Input.consume('bgmup'))   { SOUND.setBgmVolume(SAVE.getVol('bgm') + STEP); changed = true; }
+    if (Input.consume('bgmdown')) { SOUND.setBgmVolume(SAVE.getVol('bgm') - STEP); changed = true; }
+    if (!changed) return;
+
+    // 回饋：遊戲中顯示漂浮文字，暫停中顯示提示（暫停時世界凍結但提示仍更新），
+    // 選單／商店顯示提示訊息
+    const text = `音效音量 ${Math.round(SAVE.getVol('sfx') * 100)}％｜音樂音量 ${Math.round(SAVE.getVol('bgm') * 100)}％`;
+    if (this.state === 'playing' && !this.paused) {
+      this.addFloatText(text, this.player.x, this.player.y - 40);
+    } else {
+      this.menuMsg = text;
+      this.menuMsgTimer = 2;
+    }
+  },
+
   update(dt) {
     Input.update(dt);
+    this.handleVolumeKeys(); // 音量按鍵在所有狀態都生效
 
     if (this.state === 'menu') {
       this.updateMenu(dt);
@@ -186,6 +215,17 @@ const GAME = {
     // ESC → 回主選單（金幣已即時存檔，不會遺失）
     if (Input.consume('menu')) {
       this.enterMenu();
+      return;
+    }
+
+    // P → 暫停／繼續（僅遊戲中；音量鍵已在上方處理，暫停時仍可用）
+    if (Input.consume('pause') && this.state === 'playing') {
+      this.paused = !this.paused;
+    }
+    // 暫停中：不更新任何遊戲邏輯（震動計時與提示訊息除外）
+    if (this.paused) {
+      this.updateShake(dt);
+      if (this.menuMsgTimer > 0) this.menuMsgTimer -= dt;
       return;
     }
 
@@ -275,6 +315,7 @@ const GAME = {
     this.flagCollision();
     this.checkPipe();
     this.updateCamera();
+    this.updateShake(dt);
     this.updateFloatTexts(dt);
     this.updateBumpAnims(dt);
     this.updatePopItems(dt);
@@ -289,6 +330,7 @@ const GAME = {
       for (const e of this.enemies) {
         if (!e.alive || e.squishTimer > 0 || e.frozen) continue;
         if (this.overlaps(p, e)) {
+          SOUND.play('hit'); // 投射物命中音效
           if (p.kind === 'ice') {
             // 冰球：冰凍敵人（不殺死）
             e.freeze();
@@ -420,6 +462,7 @@ const GAME = {
     const p = this.player;
     if (!p.hurt()) return false; // 已有無敵保護：這次傷害無效
     SOUND.play('hurt');
+    this.shake(CONFIG.SHAKE.HURT_TIME, CONFIG.SHAKE.HURT_MAG); // 畫面震動：受傷
     if (p.power !== 'small') {
       // 失去變身（火焰／冰凍能力），變回大形態
       p.power = 'small';
@@ -509,6 +552,7 @@ const GAME = {
       this.score += CONFIG.BRICK.BREAK_SCORE;
       this.addFloatText('+' + CONFIG.BRICK.BREAK_SCORE, col * W + W / 2, row * W);
       this.spawnDebris(col, row);
+      this.shake(CONFIG.SHAKE.BREAK_TIME, CONFIG.SHAKE.BREAK_MAG); // 畫面震動：撞碎磚塊
     } else {
       // 小形態：只晃動（重用頂起動畫，結束後保留brick類型）
       cell.type = 'bumping';
@@ -651,6 +695,7 @@ const GAME = {
     this.state = 'menu';
     this.menuMsg = '';
     this.menuMsgTimer = 0;
+    this.paused = false;
   },
 
   // --- 主選單：關卡選擇（1~5）＋商店（獨立頁面） ---
@@ -844,6 +889,7 @@ const GAME = {
 
   loseLife() {
     this.lives--;
+    this.shake(CONFIG.SHAKE.DEATH_TIME, CONFIG.SHAKE.DEATH_MAG); // 畫面震動：失去生命
     if (this.lives <= 0) {
       this.state = 'gameover';
       SOUND.play('gameover');
@@ -870,6 +916,21 @@ const GAME = {
   updateCamera() {
     const target = this.player.x + this.player.w / 2 - this.canvas.width / 2;
     this.camX = Math.max(0, Math.min(target, LEVEL.width * CONFIG.TILE - this.canvas.width));
+  },
+
+  // 畫面震動：觸發（幅度越大越明顯；多次觸發取最強者）
+  shake(time, mag) {
+    if (mag > this.shakeMag) { this.shakeMag = mag; this.shakeTimer = time; this.shakeDur = time; }
+  },
+
+  // 震動計時：時間線性衰減幅度（開頭強、結尾弱），歸零後停止
+  updateShake(dt) {
+    if (this.shakeTimer <= 0) return;
+    this.shakeTimer -= dt;
+    if (this.shakeTimer <= 0) {
+      this.shakeTimer = 0;
+      this.shakeMag = 0;
+    }
   },
 
   addFloatText(text, x, y) {
@@ -918,6 +979,7 @@ const GAME = {
 
   render() {
     const ctx = this.ctx;
+    const w = this.canvas.width, h = this.canvas.height;
 
     // 主選單：關卡選擇＋商店入口
     if (this.state === 'menu') {
@@ -931,9 +993,20 @@ const GAME = {
       return;
     }
 
+    // 畫面震動：平移整個世界（HUD 不受影響），幅度隨時間線性衰減
+    let sx = 0, sy = 0;
+    if (this.shakeTimer > 0) {
+      const scale = this.shakeTimer / this.shakeDur;
+      sx = (Math.random() * 2 - 1) * this.shakeMag * scale;
+      sy = (Math.random() * 2 - 1) * this.shakeMag * scale;
+    }
+
+    ctx.save();
+    ctx.translate(sx, sy);
+
     // 天空（依關卡顏色）
     ctx.fillStyle = LEVEL.getSkyColor();
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.fillRect(-16, -16, w + 32, h + 32);
 
     // 背景裝飾（山、雲、灌木）
     this.renderBackground(ctx);
@@ -958,7 +1031,6 @@ const GAME = {
       this.renderCastleVignette(ctx);
       this.renderCastleParticles(ctx);
     }
-    this.renderHUD(ctx);
 
     // 水管傳送淡入淡出
     if (this.state === 'transitioning') {
@@ -969,8 +1041,28 @@ const GAME = {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
+    ctx.restore(); // 世界繪製結束：HUD 與覆蓋層不受震動影響
+
+    this.renderHUD(ctx);
+
     if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', '按 W 或 空白鍵 重新開始｜ESC 回主選單');
     if (this.state === 'clear') this.renderOverlay(ctx, '關卡完成!', `得分：${this.score} 按 W 或 空白鍵 再玩一次｜ESC 回主選單`);
+
+    // 暫停覆蓋層（最後繪製，蓋在所有元素上）
+    if (this.paused) this.renderPauseOverlay(ctx);
+  },
+
+  // 暫停畫面：半透明黑底＋提示文字（P 繼續、ESC 回主選單）
+  renderPauseOverlay(ctx) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('暫停', this.canvas.width / 2, this.canvas.height / 2 - 20);
+    ctx.font = '22px sans-serif';
+    ctx.fillText('按 P 繼續｜ESC 回主選單', this.canvas.width / 2, this.canvas.height / 2 + 30);
+    ctx.textAlign = 'left';
   },
 
   // 主選單畫面：標題＋金幣＋關卡 1~5＋商店入口

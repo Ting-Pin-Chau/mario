@@ -6,7 +6,9 @@ const SAVE = {
     coins: 0,                    // 累計金幣（吃金幣獲得，商店消費）
     unlocked: 1,                 // 已解鎖的最高關卡編號（1~5）
     owned: { mushroom: false, fire: false, ice: false, penguin: false, fly: false, star: false },  // 商店已購買的道具（長大菇／火焰花／冰凍花／企鵝／飛行帽／星星）
-    equipped: 'small'            // 進關時攜帶的能力：'small' | 'mushroom' | 'fire' | 'ice' | 'penguin' | 'fly' | 'star'
+    equipped: 'small',           // 進關時攜帶的能力：'small' | 'mushroom' | 'fire' | 'ice' | 'penguin' | 'fly' | 'star'
+    sfxVol: 1.0,                 // 音效音量（0～1）
+    bgmVol: 0.3                  // 音樂音量（0～1）
   },
 
   load() {
@@ -24,6 +26,8 @@ const SAVE = {
       if (['small', 'mushroom', 'fire', 'ice', 'penguin', 'fly', 'star'].includes(saved.equipped)) {
         this.data.equipped = saved.equipped;
       }
+      if (typeof saved.sfxVol === 'number') this.data.sfxVol = Math.max(0, Math.min(1, saved.sfxVol));
+      if (typeof saved.bgmVol === 'number') this.data.bgmVol = Math.max(0, Math.min(1, saved.bgmVol));
     } catch (e) {
       console.warn('存檔讀取失敗:', e);
     }
@@ -74,5 +78,10 @@ const SAVE = {
     this.data.equipped = this.data.equipped === kind ? 'small' : kind;
     this.save();
     return true;
+  },
+
+  // 取得音量（kind：'sfx'＝音效｜'bgm'＝音樂）
+  getVol(kind) {
+    return kind === 'bgm' ? this.data.bgmVol : this.data.sfxVol;
   }
 };

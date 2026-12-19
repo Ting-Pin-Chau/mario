@@ -9,7 +9,10 @@ const Input = {
     'w': 'jump', 'arrowup': 'jump',
     ' ': 'fire',  // 空白鍵＝技能（火球／冰球）
     's': 'down', 'arrowdown': 'down',
-    'escape': 'menu'  // ESC＝回主選單
+    'p': 'pause',          // P＝暫停／繼續（遊戲中）
+    'escape': 'menu', // ESC＝回主選單
+    '[': 'sfxdown', ']': 'sfxup',   // ［ ］＝音效音量減／增
+    '-': 'bgmdown', '=': 'bgmup'    // － ＝＝音樂音量減／增
   },
 
   init() {

@@ -97,6 +97,15 @@ const CONFIG = {
     BREAK_SCORE: 50      // 撞碎磚塊得分
   },
 
+  SHAKE: {
+    HURT_TIME: 0.25,     // 受傷震動持續時間（秒）
+    HURT_MAG: 4,         // 受傷震動幅度（像素）
+    DEATH_TIME: 0.45,    // 失去生命震動持續時間（秒）
+    DEATH_MAG: 7,        // 失去生命震動幅度（像素）
+    BREAK_TIME: 0.12,    // 撞碎磚塊震動持續時間（秒）
+    BREAK_MAG: 2.5       // 撞碎磚塊震動幅度（像素）
+  },
+
   COIN_SCORE: 100,       // 吃金幣得分
   QUESTION_SCORE: 50,    // 頂問號塊得分
   START_LIVES: 3,        // 初始生命
