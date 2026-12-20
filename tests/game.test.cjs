@@ -972,3 +972,37 @@ test('草原兩座風車的塔底整段緊貼同一層草坡', () => {
   assert.equal([...base.keys()].filter(x=>!base.has(x-1)).length,2);
   for (const [x,bottom] of base) assert.equal(bottom,grass.get(x),`第 ${x} 欄塔底離地`);
 });
+
+// 迴歸：兩條路線、全部關卡的遠景都必須能完整繪製。
+// 先前 alpine 函式漏了解構 oval，路線 A 的雪人會拋出 ReferenceError。
+test('迴歸：兩條路線各關遠景皆可繪製，高山地面地標正確', () => {
+  const fills = new Map();
+  const {Scenery, LEVEL} = setup(null, {createElement() {
+    const canvas = sceneryCanvas();
+    const colors = new Set();
+    fills.set(canvas, colors);
+    canvas.getContext().fillRect = function() { colors.add(this.fillStyle); };
+    return canvas;
+  }});
+  for (const route of [0, 1]) {
+    LEVEL.selectCampaign(route);
+    for (let index = 0; index < 5; index++) {
+      fills.clear();
+      let images = 0;
+      Scenery.draw({
+        save() {}, restore() {},
+        drawImage() { images++; },
+        fillRect() {}
+      }, index, 0, 1, 1);
+      assert.ok(images >= 4, `路線 ${route} 第 ${index} 關只有 ${images} 次 drawImage`);
+      if (index === 2) {
+        const all = new Set();
+        for (const colors of fills.values()) for (const c of colors) all.add(c);
+        const expected = route === 0
+          ? ['#eef8ff', '#f7fcff', '#3a4a5a', '#ef8f3a']  // 雪人：雪球、眼睛、蘿蔔鼻
+          : ['#bfe6f5', '#e8faff'];                        // 冰晶簇
+        for (const c of expected) assert.ok(all.has(c), `路線 ${route} 高山缺少地標顏色 ${c}`);
+      }
+    }
+  }
+});

@@ -121,7 +121,7 @@ const Scenery = (() => {
     rect(palette[2],x-32*s,y+3*s,10*s,1);
   }
 
-  function skyLayer(b,index) {
+  function skyLayer(b,index,challenge) {
     const palette=[
       ['#91c8f0','#d2efff','#fffef1'],['#ffb073','#ffd691','#ffedc4'],
       ['#a5daf3','#d9f6ff','#fff8f3'],['#c292d9','#ffc8d4','#fff0d5'],
@@ -149,6 +149,43 @@ const Scenery = (() => {
       }
       b.rect(c,x,top,1,height-top);
     }
+  }
+
+  // 候鳥剪影：兩筆短翅，置於高空即可讀成鳥群。
+  function bird(b,x,y,c) {
+    const {rect}=b;
+    rect(c,x-2,y,2,1);
+    rect(c,x+1,y,2,1);
+    rect(c,x-1,y+1,1,1);
+    rect(c,x+1,y+1,1,1);
+  }
+
+  // 棕櫚樹：微傾主干＋向外下垂的放射葉。
+  function palm(b,x,y,leaf,trunk) {
+    const {rect}=b;
+    for(let i=0;i<9;i++) rect(trunk,x+(i>5?1:0),y-1-i,2,1);
+    const ty=y-10;
+    rect(leaf,x-2,ty-2,2,1);
+    rect(leaf,x-5,ty-2,3,1);
+    rect(leaf,x-7,ty-1,2,1);
+    rect(leaf,x-6,ty,2,1);
+    rect(leaf,x+1,ty-2,3,1);
+    rect(leaf,x+4,ty-1,2,1);
+    rect(leaf,x+5,ty,2,1);
+    rect(leaf,x-1,ty-4,2,1);
+    rect(leaf,x-3,ty-4,2,1);
+    rect(leaf,x+2,ty-4,2,1);
+  }
+  // 枯灌木：幾根分岔乾枝，用於路線 B 的乾河床。
+  function deadShrub(b,x,y,c) {
+    const {rect}=b;
+    rect(c,x,y-4,1,4);
+    rect(c,x-2,y-3,1,2);
+    rect(c,x-3,y-4,1,1);
+    rect(c,x+2,y-3,1,2);
+    rect(c,x+3,y-4,1,1);
+    rect(c,x-1,y-5,1,1);
+    rect(c,x+1,y-5,1,1);
   }
 
   function tree(b,x,y,s,colors) {
@@ -195,11 +232,52 @@ const Scenery = (() => {
     return ctx.canvas;
   }
 
-  function meadow(b,near) {
+  function meadow(b,near,lights,challenge) {
     if (!near) {
       ridge(b,'#8cccda',154,18,5,1);
       ridge(b,'#67b6ba',168,22,4,3);
       ridge(b,'#61a8ac',174,16,6,1);
+      // 中景點綴：路線 A 是翠綠田園＋樹叢＋鳥群；路線 B 轉為金黄秋原＋圓灌木。
+      const fr=random(challenge?91:77);
+      const field=challenge?['#e8c476','#f2d98e','#d8a85e']:['#a8d488','#c9e69c','#8cc47d'];
+      const edge=challenge?'#c99a55':'#6fae68';
+      for (let i=0;i<9;i++) {
+        const x=fr(period), w=24+fr(15);
+        repeat(x,w+2,a=>{
+          for(let k=0;k<w;k++) {
+            const y=ridgeHeight(a+k,174,16,6,1)+2;
+            const h=Math.round(7*Math.sin(Math.PI*k/w));
+            if(h<1) continue;
+            b.rect(field[i%3],a+k,y,1,h);
+            if(k%5===1) b.rect(field[2],a+k,y,1,h);
+            b.rect(edge,a+k,y+h,1,1);
+          }
+        });
+      }
+      if (challenge) {
+        for (const x of [96,250,430,560,668]) {
+          const y=ridgeHeight(x,...millHill)+3;
+          repeat(x,12,a=>{
+            for (const [dx,s] of [[-6,4],[0,5],[6,4]]) {
+              b.oval('#5f9e63',a+dx,y-s,s,s);
+              b.oval('#8cc47f',a+dx-1,y-s-1,s-1,s-1);
+            }
+          });
+        }
+      } else {
+        for (const x of [90,260,430,520,660]) {
+          const y=ridgeHeight(x,...millHill)+3;
+          repeat(x,12,a=>{
+            for (const [dx,s] of [[-6,4],[0,5],[6,4]]) tree(b,a+dx,y,s,['#5aa76f','#7cc47f','#a8dd8f']);
+          });
+        }
+      }
+      const flocks=challenge?[[200,70],[520,64]]:[[120,84],[320,76],[560,90]];
+      for (const [x,y] of flocks) {
+        repeat(x,18,a=>{
+          for (const [dx,dy] of [[0,0],[8,3],[16,1]]) bird(b,a+dx,y+dy,'#4a6b52');
+        });
+      }
       ridge(b,'#b7e68a',...millHill,mills);
       for(const [x,y] of mills) mill(b,x,y);
       ridge(b,'#86cf84',183,10,4,0.6);
@@ -224,7 +302,7 @@ const Scenery = (() => {
     for (let i=0;i<40;i++) b.rect(i%3?'#e5eda3':'#ffced0',rand(period),204+rand(8),2,1);
   }
 
-  function desert(b,near) {
+  function desert(b,near,lights,challenge) {
     const {rect,poly,oval}=b;
     if (!near) {
       ridge(b,'#efaa75',154,13,5,1.2);
@@ -235,6 +313,12 @@ const Scenery = (() => {
         rect('#bc646147',x-w+2,y+10,w*2-3,4);
         rect('#bc646147',x-w+1,y+24,w*2-1,2);
         rect('#ffdc9d66',x-w+4,y+6,3,25);
+        // 岩層刻線：沿岩壁加細蝕刻紋，強化沉積岩質感。
+        for (let s=0;s<4;s++) {
+          const sy=y+8+s*8;
+          rect('#a15f5c33',x-w+2,sy,w*2-3,1);
+          rect('#ffdc9d33',x-w+5,sy+3,w-6,1);
+        }
       }
       for (const [x,y,h] of [[253,129,62],[165,96,95],[533,111,80]]) {
         poly('#d38461',x-h,y+h,x,y,x+h,y+h);
@@ -244,6 +328,28 @@ const Scenery = (() => {
       }
       ridge(b,'#f6b060',172,10,4,0);
       ridge(b,'#de8151',179,11,4,0.5);
+      // 遠景地標：路線 A 是綠洲棕櫚＋水塘；路線 B 是乾河床＋枯灌木。
+      if (challenge) {
+        const dr=random(311);
+        for (let i=0;i<3;i++) {
+          const x=140+i*220, y=176;
+          repeat(x,60,a=>{
+            poly('#c98a5a',a,y+3,a+60,y+3,a+56,y+7,a+4,y+7);
+            for (let k=0;k<8;k++) rect('#b0713f',a+dr(56),y+4+dr(2),3,1);
+          });
+        }
+        for (const [x,y] of [[120,175],[300,174],[470,176],[640,175]]) {
+          repeat(x,10,a=>deadShrub(b,a,y,'#9c6b45'));
+        }
+      } else {
+        for (const [x,y] of [[110,174],[300,173],[470,175],[640,174]]) {
+          repeat(x,16,a=>{
+            oval('#5fb0c4',a+6,y+2,10,3);
+            oval('#8fd0dd',a+6,y+1,8,2);
+            palm(b,a,y,'#4f9e5a','#a9743f');
+          });
+        }
+      }
       return;
     }
     ridge(b,'#ffd887',187,11,3,3);
@@ -268,10 +374,19 @@ const Scenery = (() => {
     for (let i=0;i<52;i++) rect('#ffd0878a',rand(period),208+rand(19),3+rand(9),1);
   }
 
-  function alpine(b,near) {
-    const {rect,poly}=b;
+  function alpine(b,near,lights,challenge) {
+    const {rect,poly,oval}=b;
     if (!near) {
       ridge(b,'#abcfea',146,19,5,1);
+      // 稜線：在主峰後方補一道更遠的雪山稜，增加層次與透視。
+      const far=challenge?'#8fb4d6':'#bcd8ef';
+      const farSnow=challenge?'#cfe0ee':'#e8f4ff';
+      for (const [x,y,h] of [[70,120,60],[250,116,72],[430,122,58],[600,118,66]]) {
+        repeat(x,h,a=>{
+          poly(far,a-h,y+h,a,y,a+h,y+h);
+          poly(farSnow,a-h*0.5,y+h*0.5,a,y,a+h*0.5,y+h*0.5);
+        });
+      }
       for (const [x,y,h] of [[32,119,80],[187,106,102],[301,122,80],[399,124,90],[636,111,94],[113,82,126],[346,90,111],[551,78,128]]) {
         repeat(x,h,a=>{
           const p=(c,...pairs)=>poly(c,...pairs.map((v,i)=>Math.round((i%2?y:a)+h*v/100)));
@@ -308,10 +423,31 @@ const Scenery = (() => {
       ridge(b,layer?'#d1f1fd':'#8ac5dd',layer?213:195,5,7,layer*2);
     }
     ridge(b,'#91d0e7',219,4,6,2);
+    // 地面地標：路線 A 放雪人，路線 B 放冰晶簇。
+    if (challenge) {
+      for (const [x,y] of [[120,214],[360,216],[560,214]]) {
+        repeat(x,20,a=>{
+          for (const [dx,h] of [[-6,16],[0,22],[6,14]]) {
+            poly('#bfe6f5',a+dx-3,y,a+dx,y-h,a+dx+3,y);
+            poly('#e8faff',a+dx-1,y,a+dx,y-h,a+dx+1,y);
+          }
+        });
+      }
+    } else {
+      for (const [x,y] of [[140,214],[420,216],[600,214]]) {
+        repeat(x,18,a=>{
+          oval('#eef8ff',a,y-5,6,5);
+          oval('#f7fcff',a,y-12,4,4);
+          rect('#3a4a5a',a-2,y-13,1,1);
+          rect('#3a4a5a',a+1,y-13,1,1);
+          rect('#ef8f3a',a,y-12,3,1);
+        });
+      }
+    }
     ridge(b,'#689dca',232,5,5,2);
   }
 
-  function islands(b,near) {
+  function islands(b,near,lights,challenge) {
     const {oval,rect,poly}=b;
     if (!near) {
       for (const [x,y,r] of [[97,101,14],[378,86,9],[624,112,18]]) {
@@ -335,6 +471,30 @@ const Scenery = (() => {
         oval('#ffc7d3',x-2,y-2,w-1,4);
         oval('#ffe6d3',x-5,y-3,w-8,2);
       }
+      // 懸浮島細節：垂落瀑布＋懸掛藤蔓＋飛鳥，強化空中群島的生命感。
+      for (const [x,y,w] of [[217,132,41],[504,137,38]]) {
+        const fy=y+14;
+        repeat(x,12,a=>{
+          rect('#bfe9f5',a-3,fy,7,26);
+          rect('#e6fbff',a-2,fy,3,26);
+          rect('#9fd8ea',a+1,fy,2,22);
+          for (let d=0;d<4;d++) rect('#ffffff',a-3+d,fy+24+d*2,7-d*2,2);
+        });
+      }
+      for (const [x,y] of [[48,165],[322,159],[672,155]]) {
+        repeat(x,10,a=>{
+          for (const [dx,len] of [[-6,14],[2,20],[8,11]]) {
+            rect('#5aa76f',a+dx,y+14,1,len);
+            for (let v=0;v<len;v+=4) rect('#7cc47f',a+dx-1,y+16+v,3,2);
+          }
+        });
+      }
+      const flock=challenge?[[240,60],[520,54]]:[[140,70],[360,62],[580,76]];
+      for (const [x,y] of flock) {
+        repeat(x,18,a=>{
+          for (const [dx,dy] of [[0,0],[8,3],[16,1]]) bird(b,a+dx,y+dy,challenge?'#6b5a8a':'#7a5f96');
+        });
+      }
     }
     const colors=near ? ['#9983cd','#d1a8e8','#ffdae3'] : ['#e6b5d4','#ffceca','#ffe7ce'];
     const y=near ? 217 : 190;
@@ -346,7 +506,7 @@ const Scenery = (() => {
     if (near) ridge(b,'#8976be',230,8,4,2);
   }
 
-  function citadel(b,near,lights) {
+  function citadel(b,near,lights,challenge) {
     const {rect,poly}=b;
     const shade=near?'#302043':'#62345d', wall=near?'#493056':'#854463';
     const trim=near?'#885169':'#b8636d', glass=near?'#ffad69':'#ffb07e';
@@ -369,6 +529,8 @@ const Scenery = (() => {
         for(let k=-1;k<=1;k++) {
           const a=x+k*Math.floor(w*0.56);
           rect(shade,a-2,top-1,5,11);
+          // 拱窗：窗頂加半圓拱心石，讓窗戶讀成拱形而非方孔。
+          poly(shade,a-3,top,a-2,top-3,a,top-4,a+2,top-3,a+3,top);
           if ((x+j+k)%3===0) continue;
           if (near && a>=0 && a<period) lights.push([a,top]);
           rect(glass,a-1,top,3,8);
@@ -396,7 +558,20 @@ const Scenery = (() => {
     for(let x=0;x<period;x+=90) {
       rect(wall,x,181,90,12);
       rect(trim,x,181,90,2);
+      // 橋面磚縫：水平磚線＋錯開的直縫，呈現砌石質感。
+      for(let row=0;row<3;row++) {
+        const by=184+row*3;
+        rect(shade,x,by,90,1);
+        for(let j=(row%2)*5;j<90;j+=10) rect(shade,x+j,by,1,3);
+      }
       for(let j=0;j<90;j+=6) rect(wall,x+j,176,4,6);
+      // 城垛旗：每段橋置一面三角小旗，隨風向一側飄。
+      for(let j=12;j<90;j+=24) {
+        const fx=x+j, fy=176;
+        rect(shade,fx,fy-12,1,12);
+        poly(challenge?'#c95b6b':'#cb5b63',fx+1,fy-12,fx+11,fy-9,fx+1,fy-6);
+        poly('#ffd98a',fx+1,fy-11,fx+6,fy-9,fx+1,fy-7);
+      }
       for(let j=0;j<90;j++) {
         const depth=39-Math.sqrt(Math.max(0,39**2-(j-45)**2));
         rect(shade,x+j,188,1,16+depth);
@@ -414,8 +589,8 @@ const Scenery = (() => {
     const stage=LEVELS[index];
     const challenge=LEVELS===CHALLENGE;
     const layers=[], lights=[];
-    for (const [y,speed,paint] of [[28,0.105,b=>skyLayer(b,index)],
-                                  [42,0.23,b=>scene(b,false)],[94,0.46,b=>scene(b,true,lights)]]) {
+    for (const [y,speed,paint] of [[28,0.105,b=>skyLayer(b,index,challenge)],
+                                  [42,0.23,b=>scene(b,false,lights,challenge)],[94,0.46,b=>scene(b,true,lights,challenge)]]) {
       const ctx=surface(period,height-y);
       ctx.translate(0,-y);
       paint(brushes(ctx));
@@ -464,6 +639,20 @@ const Scenery = (() => {
           }
           ctx.globalAlpha=1;
         }
+      }
+      // 冰原飄雪：稀疏雪片以 time 驅動斜向飄落，越前層越快。
+      if (index===2) {
+        ctx.fillStyle='#ffffff';
+        for (let i=0;i<40;i++) {
+          const seed=i*97;
+          const speed=18+(i%5)*6;
+          const x=((seed*13+time*speed*(1+(i%3)*0.3))%(960+40))-20;
+          const y=((seed*29+time*(30+(i%4)*10))%(512+20))-10;
+          const sway=Math.sin(time*1.5+i)*6;
+          ctx.globalAlpha=0.35+0.3*((i%3)/2);
+          ctx.fillRect(Math.round(x+sway),Math.round(y),i%4===0?2:1,i%4===0?2:1);
+        }
+        ctx.globalAlpha=1;
       }
       ctx.restore();
     }
