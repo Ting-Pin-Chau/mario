@@ -298,22 +298,29 @@ class Player {
     return true;
   }
 
+  // 與 Motion.sample 相同的 1/48 相位量化與 12 格步態索引，跑步圖不會落後實際步伐一格。
+  strideIndex() {
+    return Math.floor((Math.round(this.walkPhase*48)%48)/4);
+  }
+
   motionPose() {
     if (this.onGround) {
       if (this.sliding) return 'slide';
-      if (this.landTime > 0) return this.landTime > 0.05 ? 'land' : 'recover';
+      // 前段深屈膝、後段回正；切換點跟著 Motion.landing，緩衝尾段不再突然換姿勢。
+      if (this.landTime > 0) return this.landTime > Motion.landing*0.4 ? 'land' : 'recover';
       if (this.pivot || this.vx*this.facing < 0) return 'brake';
-      return this.vx !== 0 ? 'run'+Math.floor(this.walkPhase*12) : '';
+      return this.vx !== 0 ? 'run'+this.strideIndex() : '';
     }
     if (this.wallSliding && this.wallDir && this.vy >= 0) return 'wall';
     if (this.flyBoostUsed && this.power === 'fly' && this.vy >= 0) {
       return Math.floor(this.blinkClock*7)%2 ? 'glide' : 'soar';
     }
+    // 分級取相鄰 arc 關鍵速度（-660/-435/-200/0/240/570）的中點，六段停留更平均。
     if (this.vy < -540) return 'launch';
-    if (this.vy < -270) return 'rise';
-    if (this.vy < -80) return 'tuck';
-    if (this.vy < 90) return 'apex';
-    return this.vy < 410 ? 'fall' : 'drop';
+    if (this.vy < -320) return 'rise';
+    if (this.vy < -100) return 'tuck';
+    if (this.vy < 120) return 'apex';
+    return this.vy < 405 ? 'fall' : 'drop';
   }
 
   draw(ctx, camX, alpha = 1) {
@@ -323,7 +330,8 @@ class Player {
     const x = this.x - camX, y = this.y;
 
     const pose = this.motionPose();
-    const frame = [1,2,3,2][Math.floor(this.walkPhase*4)];
+    // 12 格步態對應三張跑圖：接觸與伸展各停留兩格，左右擺幅較容易讀出。
+    const frame = [1,2,3,3,2,1,1,2,3,3,2,1][this.strideIndex()];
     const name = !this.onGround ? 'marioJump' : pose.startsWith('run') ? 'marioRun'+frame : 'marioStand';
     // 過彎煞車時按實際速度決定側臉方向，瞄準與碰撞仍由原本的物理狀態決定。
     const moving = !this.pivot && this.vx !== 0;
@@ -336,18 +344,20 @@ class Player {
       const h = this.h;
       const extraX = pose ? w*PixelArt.padX/52 : 0;
       const extraY = pose ? h*PixelArt.padY/88 : 0;
-      // 落地時鞋邊揚起短塵，隨緩衝時間擴散淡出；只影響繪圖。
+      // 落地時鞋邊揚起短塵：擴散用 easeOut、透明度平方淡出，緩衝尾段更平順；只影響繪圖。
       if (this.landTime > 0 && ctx.fillRect) {
         const t = 1 - this.landTime/Motion.landing;
+        const fade = Math.max(0, this.landTime/Motion.landing);
+        const spread = t*(2-t);
         const strength = Math.min(1, this.impact || 1);
         ctx.save();
-        ctx.globalAlpha = 0.42 * Math.max(0, this.landTime/Motion.landing) * strength;
+        ctx.globalAlpha = 0.42 * fade * fade * (0.55 + 0.45*strength);
         ctx.fillStyle = '#e8f4e1';
         for (const s of [-1,1]) {
-          const dx = x + this.w/2 + s*(this.w*0.32 + 3 + t*9);
-          const dy = y + this.h - 3;
-          ctx.fillRect(dx-2, dy, 4+Math.round(t*3), 2);
-          ctx.fillRect(dx+s*3, dy-3-Math.round(t*2), 2, 2);
+          const dx = x + this.w/2 + s*(this.w*0.32 + 3 + spread*10);
+          const dy = y + this.h - 3 - Math.round(spread*2);
+          ctx.fillRect(dx-2, dy, 4+Math.round(spread*4), 2);
+          ctx.fillRect(dx+s*3, dy-3-Math.round(spread*2), 2, 2);
         }
         ctx.restore();
       }

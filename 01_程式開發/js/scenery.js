@@ -228,15 +228,23 @@ const Scenery = (() => {
 
   const millHill = [175,7,4,0];
   const mills = [347,620].map(x=>[x,ridgeHeight(x,...millHill)-2]);
-  function mill(b,x,y) {
+  function mill(b,x,y,haze) {
     const {rect,poly,oval}=b;
     oval('#7ab96d',x+2,y+1,17,2);
     poly('#78aead',x-9,y-35,x+8,y-35,x+14,y,x-14,y);
     poly('#ffefbe',x-9,y-35,x+2,y-35,x+5,y,x-14,y);
+    // 接地陰影＋腳座融合：兩層半透明深色橢圓柔化塔腳與草坡的硬邊，風車坐實不懸浮。
+    oval('#3a6b5240',x+1,y+2,18,3);
+    oval('#2c4a3a55',x,y+1,13,2);
     rect('#81bec4',x-6,y-17,4,6);
     rect('#7196a4',x-3,y-7,6,7);
     poly('#b57576',x-14,y-32,x,y-46,x+14,y-32);
     poly('#ed9774',x-14,y-32,x,y-46,x+4,y-32);
+    // 中景霧化：半透明淡色重疊塔身與屋頂，降低彩度/對比，與前景拉開層次。
+    if (haze) {
+      poly(haze,x-9,y-35,x+8,y-35,x+14,y,x-14,y);
+      poly(haze,x-14,y-32,x,y-46,x+14,y-32);
+    }
   }
 
   // 四葉風車旋轉 90 度就會回到原樣，僅保留四分之一圈。
@@ -305,7 +313,7 @@ const Scenery = (() => {
         });
       }
       ridge(b,'#b7e68a',...millHill,mills);
-      for(const [x,y] of mills) mill(b,x,y);
+      for(const [x,y] of mills) mill(b,x,y,'#cde4da4d');
       ridge(b,'#86cf84',183,10,4,0.6);
       ridge(b,'#68bbb1',191,7,4,1);
       return;

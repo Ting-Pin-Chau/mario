@@ -48,7 +48,14 @@ const Motion = {
     const phase = (1+actor.walkPhase-(actor.phaseDelta || 0)*(1-alpha))%1;
     const speed = Math.min(1, Math.abs(actor.vx)/(hero ? CONFIG.PLAYER.SPEED : CONFIG.ENEMY.WALK_SPEED));
     const brake = hero && actor.onGround && !actor.sliding && !actor.landTime && speed < 1;
-    const yaw = Math.max(brake ? 1-speed : 0, (actor.turnTime || 0)/this.turning, actor.turnAhead || 0);
+    // 煞車與邊緣預告已自帶漸入；騰空、滑行或落地中翻向時補一段漸入曲線，避免轉身姿勢瞬間跳滿。
+    const tt = (actor.turnTime || 0)/this.turning;
+    let rise = 1;
+    if (hero && !brake && tt > 0) {
+      const k = Math.min(1, (1-tt)/0.25);
+      rise = k*k*(3-2*k);
+    }
+    const yaw = Math.max(brake ? 1-speed : 0, tt*rise, actor.turnAhead || 0);
     const push = actor.takeoff > 0 ? Math.round(actor.takeoff/this.launch*6)/6 : 0;
     return {
       phase: actor.onGround || push ? Math.round(phase*count)%count : 0,
@@ -56,7 +63,7 @@ const Motion = {
       speed: Math.round(speed*6)/6,
       turn: Math.round(yaw*8)/8,
       land: actor.landTime > 0 ? Math.round((1-actor.landTime/this.landing)*10) : -1,
-      force: actor.landTime > 0 ? Math.max(1, Math.round((actor.impact || 1)*4))/4 : 0,
+      force: actor.landTime > 0 ? Math.round(Math.min(1, actor.impact || 1)*4)/4 : 0,
       reach: Math.round((actor.approach || 0)*6)/6,
       vy: actor.onGround ? 0 : Math.round(actor.vy/25)*25
     };
@@ -101,13 +108,20 @@ const PixelArt = (() => {
     }
     function segment(x, y, endX, endY, r, colors) {
       const n = Math.max(1,Math.ceil(Math.hypot(endX-x,endY-y)/3));
-      for (const layer of [0,1,2]) {
-        const radius = r-layer;
+      // 明暗分層：先鋪墨邊與中間色，再疊右下暗緣、左上亮核與最亮高光，
+      // 讓每段肢體都有受光面與背光面，不再只是單色圓柱。
+      const passes = [
+        (cx,cy) => oval(cx-r,cy-r,2*r,2*r,ink),
+        (cx,cy) => oval(cx-r+1,cy-r+1,2*(r-1),2*(r-1),colors[1]),
+        (cx,cy) => oval(cx-r+2,cy-r+2,2*(r-1),2*(r-1),colors[0]),
+        (cx,cy) => oval(cx-r+2,cy-r+1,r+1,r+1,colors[3]),
+        (cx,cy) => oval(cx-r+2,cy-r+1,Math.max(1,r-1),Math.max(1,r-1),colors[4])
+      ];
+      for (const paint of passes) {
         for (let i=0; i<=n; i++) {
           const cx = x+Math.round((endX-x)*i/n);
           const cy = y+Math.round((endY-y)*i/n);
-          if (layer === 2) oval(cx-r+2,cy-r+1,r+1,r+1,colors[3]);
-          else oval(cx-radius,cy-radius,2*radius,2*radius,layer ? colors[1] : ink);
+          paint(cx,cy);
         }
       }
     }
@@ -439,6 +453,7 @@ const PixelArt = (() => {
     }
     scarfTail(ctx,p,scarf,fly);
     // 軀幹朝前傾，遠側手臂由肩膀後方擺出。
+    oval(shoulder-15,37,32,26,ink);
     dome(shoulder-14,38,30,24,cap);
     if (big) {
       dome(shoulder-17,37,35,10,cap);
@@ -462,6 +477,8 @@ const PixelArt = (() => {
     // 側臉的視線、鼻尖與帽簷指向行進方向。耳朵和後髮落在背光側。
     ctx.translate(lean,0);
     const shift = (side,front) => lerp(side,front,turn);
+    // 頭部外圈先鋪一層墨底，讓剪影從背景更清楚地剝離。
+    oval(shift(3,5),11,shift(38,42),31,ink);
     dome(shift(4,6),12,shift(36,40),29,leather);
     oval(5,29,13,11,leather[0]);
     oval(shift(9,12),35,14,7,leather[1]);
@@ -469,6 +486,8 @@ const PixelArt = (() => {
     dome(shift(15,9),14,shift(30,34),30,skin,'#512038');
     oval(shift(23,12),19,shift(20,28),18,skin[3]);
     oval(shift(24,13),29,10,6,'#ff8970');
+    // 帽簷下緣在額頭留一道暗色陰影，受光的臉頰因此和帽子分開。
+    box(shift(22,10),18,9,2,'#8f3a4d');
     if (snow) {
       oval(shift(19,10),17,shift(24,28),18,white[3]);
       oval(shift(21,12),19,shift(19,21),14,'#fffdf4');
@@ -643,6 +662,7 @@ const PixelArt = (() => {
     const scarf = scarfRamp(power);
     scarfFront(ctx,p,scarf,fly);
     // 衣領、袖口與有縫線的背帶。
+    oval(5, 39, 42, 26, ink);
     dome(6, 40, 40, 24, cap);
     if (big) {
       dome(2, 37, 48, 11, cap);
@@ -683,6 +703,7 @@ const PixelArt = (() => {
 
     if (p) ctx.translate(p.lean - Math.round(p.lean/2), 0);
     // 頭髮、耳朵、帽簷投影以及臉頰的反光。
+    oval(4, 12, 44, 33, ink);
     dome(5, 13, 42, 31, leather);
     for (const x of [3,40]) {
       dome(x, 25, 9, 11, skin);
@@ -700,6 +721,9 @@ const PixelArt = (() => {
       oval(12,19,28,17,'#fffdf4');
       box(14,34,24,2,'#dfe9f7');
     }
+    // 光從左上來：臉的右側補暗色陰影，帽簷下加額頭陰影，分出受光面與背光面。
+    oval(36, 18, 7, 13, '#b04a52');
+    box(11, 21, 30, 2, '#b04a52');
     // 眼白、深色瞳孔、藍色下緣與捕光點。跳起時抬眉，跑步時略微收眉。
     for (const x of [15,30]) {
       const y = ['fall','drop','land'].includes(poseName) ? 24 : jump ? 22 : 23;
@@ -727,6 +751,7 @@ const PixelArt = (() => {
     box(25, 30, 4, 1, '#fff4c7');
 
     // 帽冠的寬反光和窄亮邊分離，讓布料、金屬與鏡片有不同光澤。
+    oval(5, 0, 42, 22, ink);
     dome(6, 1, 40, 20, cap);
     box(11, 8, 3, 2, cap[4]);
     box(14, 6, 5, 2, '#fff6d6');
