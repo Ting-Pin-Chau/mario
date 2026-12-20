@@ -18,7 +18,7 @@ const Terrain = (() => {
   ];
   const clay = ['#402039','#852d35','#c44b32','#f08045','#ffc377'];
 
-  function masonry(box,p,row,col) {
+  function masonry(box,p,row,col,index) {
     box(p[0],0,0,32,32);
     for (let n=0;n<2;n++) {
       const y=n*16;
@@ -38,6 +38,26 @@ const Terrain = (() => {
         }
       }
     }
+    if (index===4) {
+      // 玄武岩柱狀節理：暗色裂紋配一線受光，深色的要塞不再像普通磚。
+      for (let k=0;k<3;k++) {
+        const x=3+k*10+((col+k)%3);
+        box(p[0],x,1,1,14);
+        box(p[0],x,17,1,14);
+        box(p[3],x+1,1,1,10);
+        box(p[3],x+1,17,1,10);
+      }
+      box(p[1],0,15,32,2);
+    } else if (index===3) {
+      // 雲端石磚柔化直角，補一道圓潤雲紋，和玄武岩作出區別。
+      for (let k=0;k<2;k++) {
+        const cy=4+k*16;
+        box(p[2],2,cy,2,2);
+        box(p[2],28,cy,2,2);
+        box(p[4],5,cy+2,6,1);
+        box(p[3],19,cy+3,5,1);
+      }
+    }
   }
 
   function stone(box,p,v) {
@@ -50,25 +70,40 @@ const Terrain = (() => {
       box(p[2],x,y+2,w,h-5);
       box(p[3],x+d,y,w-d-1,2);
       box(p[3],x+1,y+2,2,Math.floor(h/2));
-      box(p[4],x+d,y,4,1);
+      box(p[3],x+d,y,4,1);
       box(p[3],x+d,y+4,3,2);
       box(p[1],x+w-4,y+h-4,3,2);
+      // 下切面的受光細線粗細隨地塊錯開，石塊不再像整齊磁磚。
+      box(p[3],x+2,y+h-1,w-4,1);
+      if ((x+2*v)%3===0) box(p[3],x+3,y+h-2,w-6,1);
+      // 小石粒／凹坑位置依 v 漂移，相鄰兩格不會重複同一個花點。
+      const gx=x+3+((x+3*v)%5), gy=y+4+((y+2*v)%4);
+      if (gx+2<x+w && gy+2<y+h) {
+        box(p[1],gx,gy,2,2);
+        box(p[3],gx,gy,2,1);
+      }
     }
   }
 
   function sandstone(box,p,v) {
     box(p[2],0,0,32,32);
-    for(let i=0;i<32;i+=2) {
-      const wave=Math.round(Math.sin(Math.PI*i/32)*(v%7-3));
-      box(p[3],i,4+wave,2,9);
-      box(p[4],i,4+wave,2,1);
-      box(p[1],i,17-wave,2,4);
-      box(p[3],i,21-wave,2,2);
-      box(p[3],i,27+wave,2,5-wave);
+    // 水平沉積層：深淺交錯、層面起伏各異，讀起來像自然砂岩而非整齊條紋。
+    const bands=[[0,6],[7,6],[14,6],[21,5],[27,4]];
+    for (let k=0;k<bands.length;k++) {
+      const [y0,h]=bands[k];
+      const wave=(k+v)%3-1;
+      const y=Math.max(0,Math.min(32-h,y0+wave));
+      box(k%2 ? p[1] : p[2],0,y,32,h);
+      box(p[3],0,y,32,1);
+      if (h>=5) box(p[1],0,y+h-2,32,1);
     }
+    // 局部薄層與沉積斑，位置隨 v 漂移，避免每格重複同一組花紋。
     box(p[1],3+v,10,4,2);
-    box(p[4],4+v,12,3,1);
+    box(p[3],4+v,12,3,1);
     box(p[1],19-v,23,7,2);
+    for (let k=0;k<2;k++) {
+      box(p[3],4+((v*3+k*13)%24),8+k*12+((v+k)%4),2,1);
+    }
   }
 
   function crystal(box,p,v) {
@@ -79,10 +114,22 @@ const Terrain = (() => {
       const h=Math.round(side ? depth*i/peak : depth*(32-i)/(32-peak));
       box(side ? p[3] : '#60afe1',i,0,1,h);
       box(side ? '#4276b5' : p[1],i,32-h,1,h);
+      // 每數欄一道刻面接縫，深淺交替，讓冰塊讀出切割的立體角。
+      if (i%3===0 && h>4) {
+        box(side ? '#60afe1' : '#4276b5',i,1,1,h-2);
+        box(p[4],i+1,1,1,Math.max(2,h-6));
+      }
       if (side && v%2===0) box(p[4],i,h,1,1);
       if (!side) box('#568fd0',i,h,1,Math.floor((32-i)/2));
     }
-    if (v%3===0) {
+    // 少量霜花：低密度的白點與短十字，位置隨 v 漂移。
+    for (let k=0;k<2;k++) {
+      const fx=5+((v*5+k*11)%22), fy=6+((v*3+k*7)%14);
+      box(p[4],fx,fy,2,1);
+      box('#ffffff',fx,fy,1,1);
+      box('#ffffff',fx+1,fy+1,1,1);
+    }
+    if (v%4===0) {
       box(p[4],4+v,12,5,1);
       box(p[4],6+v,10,1,5);
     }
@@ -107,21 +154,42 @@ const Terrain = (() => {
           box(p[2],x+4,2-h,2,h-1);
           box(p[3],x+2,1-h,2,2);
         }
-      } else if (index===2 || index===3) {
-        const d=snow || index===3 ? h : 2*h;
+        // 草皮疏密：稀疏處只留短芽，茂密處多一片長葉。
+        const lush=(v+2*j)%4;
+        if (lush>=2) {
+          box(p[2],x+5,3,1,h);
+          box(p[3],x+5,2,1,2);
+        }
+        if (lush===3) box(p[2],x+6,4,1,Math.max(2,h-1));
+      } else if (index===2) {
+        const d=snow ? h : 2*h;
         box(p[1],x,6,7,d+2);
         box(p[2],x+1,5,5,d+2);
         box(p[3],x+2,4,3,d+1);
         box(p[4],x,2,8,snow ? 5 : 1);
         box(p[4],x+1,3,4,snow ? h+2 : 1);
+      } else if (index===3) {
+        // 雲朵狀包邊：相疊的圓瓣配一道亮邊，不同於冰雪的尖角。
+        const d=h;
+        box(p[1],x,7,7,d+1);
+        box(p[2],x,5,7,d+2);
+        box(p[3],x+1,3,5,d+1);
+        box(p[4],x+1,3,5,1);
+        box(p[3],x,4,2,2);
+        box(p[3],x+6,4,2,2);
+        box(p[2],x+1,2,3,2);
+        box(p[3],x+2,2,2,1);
       } else {
         box(p[2],x,depth-2,3,h);
         box(p[3],x,depth-2,2,h-1);
+        // 要塞暖邊：熔岩色細光從深色玄武岩透出。
+        box('#ff9544',x+1,1,3,1);
+        if (h>2) box('#e45133',x,2,2,1);
       }
     }
   }
 
-  function draw(ctx,index,x,y,col,row,edges,snow=false) {
+  function draw(ctx,index,x,y,col,row,edges,snow=false,cover=0) {
     const box=(c,a,b,w,h)=>{
       ctx.fillStyle=c;
       ctx.fillRect(x+a,y+b,w,h);
@@ -131,7 +199,14 @@ const Terrain = (() => {
     if(index===0) stone(box,p,v);
     else if(index===1) sandstone(box,p,v);
     else if(index===2) crystal(box,p,v);
-    else masonry(box,p,row,col);
+    else masonry(box,p,row,col,index);
+    // 地層往下柔和變暗：越被上方地塊覆蓋，疊一層漸深的冷色陰影，
+    // 讓地面讀出厚度，同時保留頂面亮邊與接觸陰影的可讀性。
+    if (cover>0) {
+      const depth=Math.min(cover,6);
+      ctx.fillStyle=`rgba(21,13,36,${(0.05+0.045*depth).toFixed(3)})`;
+      ctx.fillRect(x,y,32,32);
+    }
     if (index===3 && edges.top && col%4===0) {
       // 雲端石磚內鑲入菱形金飾。
       for(let i=-5;i<=5;i++) {
@@ -142,7 +217,9 @@ const Terrain = (() => {
       box('#fffbe1',14,15,3,3);
     }
     if (edges.top) {
-      box('#2b12343d',0,7,32,7);
+      // 接觸陰影：頂面下方兩層漸淡陰影，讓亮邊更突出、地塊更有厚度。
+      box('#2b123447',0,8,32,4);
+      box('#2b123426',0,12,32,5);
       rim(box,caps[index],index,v,snow);
       if (snow) {
         box('#e4fbff',0,7,32,5);
@@ -159,14 +236,33 @@ const Terrain = (() => {
       box(p[0],0,30,32,2);
       box(p[3],0,26,32,1);
       if(index===4) box('#dc633b',0,28,32,1);
+      if(index===3) {
+        box(caps[3][3],3,28,6,2);
+        box(caps[3][2],17,29,7,2);
+      }
     }
     if (edges.left) {
       box(p[0],0,0,2,32);
       box(p[4],2,2,1,27);
+      if(index===3) {
+        box(caps[3][3],0,3,3,5);
+        box(caps[3][4],1,4,2,2);
+        box(caps[3][2],1,14,3,5);
+      } else if(index===4) {
+        box('#e45133',2,3,1,8);
+        box('#ffdc81',2,12,1,4);
+      }
     }
     if (edges.right) {
       box(p[0],30,0,2,32);
       box(p[1],28,2,2,28);
+      if(index===3) {
+        box(caps[3][3],29,5,3,5);
+        box(caps[3][4],30,6,2,2);
+      } else if(index===4) {
+        box('#ff9544',29,4,1,8);
+        box('#ffdc81',29,13,1,4);
+      }
     }
   }
 
@@ -1672,9 +1768,10 @@ const GAME = {
       return type==='solid' || type==='snow';
     };
     for (let col=start; col<Math.min(start+16, LEVEL.width); col++) {
+      let cover = 0; // 上方連續地塊數：0＝頂面，越大越深，用於地層往下變暗
       for (let row=0; row<LEVEL.height; row++) {
         const t = LEVEL.tileAt(col, row);
-        if (t.type === 'empty') continue;
+        if (t.type === 'empty') { cover = 0; continue; }
         if (t.type !== 'solid' && t.type !== 'snow') {
           objects.push({col, row});
           continue;
@@ -1686,7 +1783,8 @@ const GAME = {
           left: !joined(col-1,row),
           right: !joined(col+1,row)
         };
-        Terrain.draw(ctx,this.currentLevel,x,y,col,row,edges,t.type==='snow');
+        Terrain.draw(ctx,this.currentLevel,x,y,col,row,edges,t.type==='snow',cover);
+        cover += 1;
       }
     }
     return {canvas, objects};

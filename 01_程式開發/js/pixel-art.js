@@ -75,6 +75,9 @@ const PixelArt = (() => {
   const blue = ['#191448','#2a2785','#2543bf','#2873ea','#63c9ff'];
   const aqua = ['#193773','#0765a6','#079eda','#35def2','#d5fffb'];
   const teal = ['#102237','#184a64','#24658a','#3793a7','#8be0ea'];
+  const flame = ['#711226','#bd2a18','#f45c1c','#ffb733','#fff4a3'];
+  const frost = ['#183765','#276fa8','#4ac5e8','#bdf8ff','#ffffff'];
+  const cream = ['#59425c','#a98f8c','#e7cbb1','#fff0d0','#fffdf2'];
 
   // 用整數掃描線畫橢圓。亮部偏左上，暗部向右下收邊。
   function brushes(ctx) {
@@ -119,16 +122,17 @@ const PixelArt = (() => {
   }
   const poses = {
     launch:  pose(-3,  4, [10,87], [42,76], [1,61],  [52,35]),
-    rise:    pose(-2,  3, [ 7,84], [46,68], [-1,60], [53,22]),
-    tuck:    pose( 0,  2, [ 5,78], [48,70], [-3,52], [54,29]),
-    apex:    pose( 1,  1, [ 5,75], [47,74], [-6,40], [57,37]),
+    rise:    pose(-2,  3, [ 7,82], [46,67], [-1,58], [53,22]),
+    // 頂點把兩腳收向身體兩側，鞋尖朝下，讓跳躍剪影和上升、落下分開。
+    tuck:    pose(-1,  3, [ 5,75], [48,72], [-4,48], [56,24]),
+    apex:    pose( 1,  2, [10,72], [46,68], [-6,35], [60,25]),
     fall:    pose( 0, -1, [10,82], [44,85], [-5,32], [56,30]),
     drop:    pose(-2, -1, [16,87], [39,88], [ 0,26], [52,23]),
-    land:    pose(10,  4, [ 8,88], [45,88], [-3,66], [55,65]),
-    recover: pose( 4,  2, [12,88], [41,88], [ 0,61], [52,60]),
+    land:    pose(12,  5, [ 7,88], [46,88], [-5,64], [57,64]),
+    recover: pose( 5,  2, [12,88], [41,88], [ 0,61], [52,60]),
     brake:   pose( 4, -5, [14,88], [50,87], [-6,43], [46,60]),
     wall:    pose( 1, -5, [15,84], [44,73], [ 1,57], [46,33]),
-    slide:   pose(11, -5, [28,88], [51,84], [-5,60], [45,65]),
+    slide:   pose(11, -6, [18,88], [51,84], [-7,58], [46,62]),
     glide:   pose( 1,  4, [ 5,79], [36,85], [-8,47], [59,45]),
     soar:    pose(-1,  5, [ 6,82], [34,83], [-7,39], [58,38])
   };
@@ -199,7 +203,15 @@ const PixelArt = (() => {
     } else if (name==='glide' || name==='soar') {
       p = mixPose(p,plant,ease(reach));
     }
-    if (!side) return push ? mixPose(p,steady,ease(push)) : p;
+    const airborne = !(name.startsWith('run') || name==='brake' ||
+      name==='land' || name==='recover' || name==='slide');
+    if (!side) {
+      const out = push ? mixPose(p,steady,ease(push)) : p;
+      out.wave = phase/48;
+      out.speed = speed;
+      out.air = airborne;
+      return out;
+    }
     const running = name.startsWith('run') || name==='brake';
     const returning = land>=0 && speed>0 && (name==='land' || name==='recover');
     if (running || returning || push) {
@@ -214,7 +226,128 @@ const PixelArt = (() => {
       const center = land>=0 || running ? pivot : pose(p.dy,0,[14,80],[38,80],[3,44],[49,44]);
       p = {...mixPose(p,center,turn),turn,step:p.step,strength:(p.strength || 0)*(1-turn)};
     }
+    p.wave = phase/48;
+    p.speed = speed;
+    p.air = airborne;
     return p;
+  }
+
+  // 布料尾巴用兩像素寬的連續段繪製，隨步伐與騰空狀態擺動。
+  function ribbon(ctx, x, y, len, width, ramp, wave, rise) {
+    const {box} = brushes(ctx);
+    for (let i=0; i<len; i+=2) {
+      const t = i/Math.max(1,len);
+      const px = x-i;
+      const py = y+Math.round(Math.sin(wave+t*5.4)*(1+t*1.8)+rise*t);
+      box(px,py,2,width+1,ink);
+      box(px+1,py+1,1,Math.max(1,width-1),ramp[2]);
+      box(px+1,py+1,1,1,ramp[4]);
+      if (i>1 && i<len-2) box(px,py+width,2,1,ramp[1]);
+    }
+    const tx = x-len;
+    const ty = y+Math.round(Math.sin(wave+5.4)*2.8+rise);
+    box(tx,ty,3,2,ink);
+    box(tx+1,ty,2,1,ramp[3]);
+  }
+
+  function scarfRamp(power) {
+    if (power === 'fire') return flame;
+    if (power === 'ice') return frost;
+    if (power === 'fly') return red;
+    if (power === 'penguin') return gold;
+    return gold;
+  }
+
+  // 側身時圍巾拖在頸後，速度快或離地時會拉長、抬高。
+  function scarfTail(ctx, p, ramp, long) {
+    const wave = (p.wave || 0)*Math.PI*2;
+    const speed = p.speed || 0;
+    const len = long ? 14+Math.round(8*speed) : 8+Math.round(4*speed);
+    ribbon(ctx,12,44,len,long ? 4 : 3,ramp,wave,p.air ? -0.9 : 0.35);
+    if (long) ribbon(ctx,12,48,Math.round(len*0.62),2,ramp,wave+0.9,p.air ? -0.6 : 0.5);
+  }
+
+  // 正面待機時只在肩後露出短尾，避免遮住臉與背帶。
+  function scarfFront(ctx, p, ramp, long) {
+    const {box} = brushes(ctx);
+    const wave = ((p && p.wave) || 0)*Math.PI*2;
+    const speed = (p && p.speed) || 0;
+    const len = long ? 9 : 4+Math.round(2*speed);
+    for (const dir of [-1,1]) {
+      const x = dir < 0 ? 6 : 46;
+      for (let i=0; i<len; i+=2) {
+        const px = x+dir*i;
+        const py = 43+Math.round(Math.sin(wave+i*0.7+(dir>0 ? 1.1 : 0))*1.3)+Math.round(i*0.55);
+        box(px,py,2,4,ink);
+        box(px+(dir<0 ? 1 : 0),py+1,1,2,ramp[2]);
+        box(px+(dir<0 ? 1 : 0),py+1,1,1,ramp[4]);
+      }
+    }
+  }
+
+  function scarfKnot(ctx, ramp, front) {
+    const {box,dome} = brushes(ctx);
+    if (front) {
+      dome(20,39,12,9,ramp);
+      box(22,45,2,4,ramp[1]);
+      box(27,45,2,4,ramp[1]);
+      box(23,46,1,2,ramp[4]);
+      box(28,46,1,2,ramp[4]);
+    } else {
+      dome(8,39,13,10,ramp);
+      box(10,44,4,5,ramp[1]);
+      box(11,45,2,3,ramp[4]);
+      box(15,45,4,2,ramp[2]);
+    }
+  }
+
+  // 火焰帽羽與冰晶冠向帽後上方長出，讓六種裝備在縮圖仍有不同輪廓。
+  function capCrest(ctx, power, wave, front) {
+    if (power !== 'fire' && power !== 'ice') return;
+    const {box} = brushes(ctx);
+    const x = front ? 7 : 3;
+    if (power === 'fire') {
+      const f = Math.round(Math.sin(wave*3)*1.5);
+      box(x+4,-6+f,5,8,ink);
+      box(x,-2+f,8,6,ink);
+      box(x+6,-4+f,2,5,flame[2]);
+      box(x+2,-1+f,5,4,flame[1]);
+      box(x+5,-2+f,3,3,flame[3]);
+      box(x+6,-1+f,2,1,flame[4]);
+      box(x-1,1+f,4,4,ink);
+      box(x,2+f,2,2,flame[2]);
+    } else {
+      box(x+1,-5,3,8,ink);
+      box(x+2,-4,1,6,frost[3]);
+      box(x+2,-3,1,2,'#fff');
+      box(x+5,-8,4,12,ink);
+      box(x+6,-7,2,10,frost[2]);
+      box(x+6,-6,1,4,'#fff');
+      box(x+9,-3,2,8,ink);
+      box(x+10,-2,1,6,frost[3]);
+    }
+  }
+
+  function chestEmblem(ctx, power, x, y) {
+    if (power === 'fire') {
+      const {box} = brushes(ctx);
+      box(x-2,y,4,1,flame[4]);
+      box(x-3,y+1,6,1,flame[3]);
+      box(x-2,y+2,4,2,flame[2]);
+      box(x-1,y+4,2,1,flame[1]);
+    } else if (power === 'ice') {
+      const {box} = brushes(ctx);
+      box(x-1,y-3,2,7,frost[4]);
+      box(x-3,y-1,6,2,frost[3]);
+      box(x-2,y-2,4,4,frost[4]);
+      box(x-1,y-1,2,2,'#fff');
+    } else if (power === 'fly') {
+      const {box} = brushes(ctx);
+      box(x-4,y+1,4,2,white[3]);
+      box(x-1,y,4,2,white[2]);
+      box(x+3,y+1,2,1,white[1]);
+      box(x-4,y+2,7,1,white[1]);
+    }
   }
 
   // 鞋跟先落地，蹬地時由腳尖支撐。逐欄畫出鞋底斜度，避免旋轉模糊。
@@ -235,16 +368,19 @@ const PixelArt = (() => {
     }
   }
 
-  function profile(ctx, p, cap, suit, power) {
+  function profile(ctx, p, cap, suit, power, form) {
     const brush = brushes(ctx);
     const {box,oval,dome,segment} = brush;
     const snow = power === 'penguin';
     const fly = power === 'fly';
+    const big = form === 'big' && power === 'small';
     const dy = p.dy;
     const lean = p.lean;
     const hip = 22, shoulder = 22 + Math.round(lean*0.6);
     const run = p.step !== undefined;
     const turn = p.turn || 0;
+    const wave = (p.wave || 0)*Math.PI*2;
+    const scarf = scarfRamp(power);
     function joints(near) {
       const swing = run ? cycle(stride,p.step+(near ? 0 : 6)) : null;
       if (swing && (p.strength === undefined || p.strength === 1)) return swing;
@@ -252,7 +388,9 @@ const PixelArt = (() => {
       const [x,bottom] = near ? p.rearFoot : p.frontFoot;
       const [handX,hy] = near ? p.rearHand : p.frontHand;
       const hx = !near && hy < 41 ? Math.min(60,handX+6) : handX;
-      const resting = [Math.round((hip+x)/2)+6, Math.min(69+dy,bottom-15),
+      const hipY = 59+dy;
+      const kneeY = Math.max(hipY-2,Math.min(69+dy,bottom-15));
+      const resting = [Math.round((hip+x)/2)+6, kneeY,
               x-3,bottom-9,near ? 3 : -1,
               Math.round((shoulder+hx)/2)+(near ? -4 : 3), Math.round((49+dy+hy)/2)+6,hx,hy];
       return swing ? blend(resting,swing,p.strength) : resting;
@@ -262,7 +400,14 @@ const PixelArt = (() => {
       const ramp = near ? suit : shadowRamp(suit);
       segment(hip,59+dy,kx,ky,7,ramp);
       segment(kx,ky,ax,ay,6,ramp);
-      boot(brush,ax,ay,lerp(tilt,0,turn),near ? leather : shadowRamp(leather));
+      const bootRamp = snow ? gold : leather;
+      boot(brush,ax,ay,lerp(tilt,0,turn),near ? bootRamp : shadowRamp(bootRamp));
+      // 鞋口與鞋尖反光把兩腳從褲管和彼此之間分開。
+      box(ax-3,ay-4,8,1,near ? bootRamp[4] : bootRamp[1]);
+      if (snow) {
+        box(ax+2,ay+1,1,4,ink);
+        box(ax+5,ay+1,1,4,ink);
+      }
     }
     function arm(j, near) {
       const [,,,,,ex,ey,hx,hy] = j;
@@ -273,6 +418,10 @@ const PixelArt = (() => {
       dome(hx-7,hy-7,15,14,near ? white : shadowRamp(white));
       oval(hx-5,hy,6,5,white[near ? 3 : 2]);
       box(hx-2,hy-4,4,2,white[near ? 4 : 3]);
+      if (snow) {
+        box(hx+3,hy+1,4,3,near ? gold[2] : gold[1]);
+        box(hx+5,hy+2,2,1,near ? gold[4] : gold[2]);
+      }
     }
     const far = joints(false), near = joints(true);
     arm(far,false);
@@ -280,8 +429,21 @@ const PixelArt = (() => {
     leg(near,true);
     ctx.save();
     ctx.translate(0,dy);
+    // 圍巾與企鵝尾羽先畫，讓軀幹壓住根部，外側仍保留完整剪影。
+    if (snow) {
+      box(0,52,7,3,ink);
+      box(1,53,5,2,cap[2]);
+      box(0,56,5,4,ink);
+      box(1,57,3,3,cap[3]);
+      box(2,58,1,1,cap[4]);
+    }
+    scarfTail(ctx,p,scarf,fly);
     // 軀幹朝前傾，遠側手臂由肩膀後方擺出。
     dome(shoulder-14,38,30,24,cap);
+    if (big) {
+      dome(shoulder-17,37,35,10,cap);
+      box(shoulder-12,40,26,1,cap[4]);
+    }
     dome(8,50,32,17,suit);
     if (snow) dome(27,44,15,20,white);
     else {
@@ -292,7 +454,11 @@ const PixelArt = (() => {
       dome(shoulder+4,49,7,7,gold);
       box(13,56,10,5,suit[1]);
       box(14,56,8,1,suit[4]);
+      dome(19,52,9,8,gold);
+      box(21,54,4,3,gold[4]);
     }
+    chestEmblem(ctx,power,27,44);
+    scarfKnot(ctx,scarf,false);
     // 側臉的視線、鼻尖與帽簷指向行進方向。耳朵和後髮落在背光側。
     ctx.translate(lean,0);
     const shift = (side,front) => lerp(side,front,turn);
@@ -303,6 +469,11 @@ const PixelArt = (() => {
     dome(shift(15,9),14,shift(30,34),30,skin,'#512038');
     oval(shift(23,12),19,shift(20,28),18,skin[3]);
     oval(shift(24,13),29,10,6,'#ff8970');
+    if (snow) {
+      oval(shift(19,10),17,shift(24,28),18,white[3]);
+      oval(shift(21,12),19,shift(19,21),14,'#fffdf4');
+      box(shift(24,15),31,6,2,'#dfe9f7');
+    }
     const ear = shift(11,3);
     dome(ear,24,shift(13,9),13,skin,'#672536');
     oval(ear+3,28,5,6,'#bc5044');
@@ -323,7 +494,7 @@ const PixelArt = (() => {
     box(shift(35,22),36,7,2,'#fff2cb');
     box(shift(36,23),39,5,2,'#ff7464');
     oval(shift(27,14),32,shift(20,24),6,'#41192c');
-    oval(shift(29,16),32,13,2,leather[1]);
+    oval(shift(29,16),32,13,2,snow ? cap[0] : leather[1]);
     const nose = shift(39,20);
     dome(nose,27,13,10,snow ? gold : skin,'#933e35');
     box(nose+4,28,4,2,'#fff4bf');
@@ -345,6 +516,10 @@ const PixelArt = (() => {
       };
       lens(shift(28,11));
       if (turn>0.44) lens(shift(36,27));
+      // 飛行帽的護耳與扣帶補強頭部後緣，和一般帽子分開。
+      box(shift(4,8),18,4,8,leather[0]);
+      box(shift(5,9),24,4,2,gold[2]);
+      box(shift(6,10),25,1,1,'#fff3b0');
     } else if (snow) {
       for (const x of turn>0.44 ? [shift(30,14),shift(36,30)] : [shift(30,14)]) {
         oval(x,5,8,9,'#fff');
@@ -358,6 +533,7 @@ const PixelArt = (() => {
       box(pin+5,7,1,5,'#fff');
       box(pin+4,9,3,1,'#fff');
     }
+    capCrest(ctx,power,wave,false);
     ctx.restore();
     arm(near,true);
   }
@@ -368,29 +544,44 @@ const PixelArt = (() => {
   }
 
   // 每段肢體以像素圓連成，屈膝時保持褲腳、鞋面、手套與衣袖連接。
-  function limbs(ctx, p, cap, suit) {
+  function limbs(ctx, p, cap, suit, power) {
     const {box, oval, dome, segment} = brushes(ctx);
+    const snow = power === 'penguin';
     function leg([x,bottom], near) {
       const hip = near ? 22 : 30;
       const knee = Math.round((x+hip)/2)+Math.max(2,Math.round((87-bottom)/2));
       const bend = Math.min(70+p.dy, bottom-14);
-      segment(hip,60+p.dy,knee,bend,7,suit);
-      segment(knee,bend,x-2,bottom-9,6,suit);
+      const legRamp = near ? suit : shadowRamp(suit);
+      segment(hip,60+p.dy,knee,bend,7,legRamp);
+      segment(knee,bend,x-2,bottom-9,6,legRamp);
       const y = bottom-13;
-      dome(x-9,y,19,13,leather);
+      const bootRamp = snow ? gold : leather;
+      const boot = near ? bootRamp : shadowRamp(bootRamp);
+      dome(x-9,y,19,13,boot);
       box(x-8,y+9,17,3,ink);
-      box(x-7,y+9,15,1,leather[4]);
+      box(x-7,y+9,15,1,boot[4]);
       box(x-3,y+3,6,1,'#ffdb82');
+      box(x-4,y-1,10,1,boot[4]);
+      if (snow) {
+        box(x-2,y+5,1,4,ink);
+        box(x+2,y+5,1,4,ink);
+      }
     }
     function arm([x,y], near) {
       const shoulder = near ? 40 : 12;
       const elbow = Math.round((shoulder+x)/2) + (shoulder < 26 ? -4 : 4);
       const bend = Math.round((49+p.dy+y)/2) + (y < 44 ? 3 : 6);
-      segment(shoulder,48+p.dy,elbow,bend,6,cap);
-      segment(elbow,bend,x,y,5,cap);
-      dome(x-7,y-7,15,15,white);
-      oval(x-6,y,6,5,white[2]);
-      box(x-2,y-4,4,2,white[4]);
+      const armRamp = near ? cap : shadowRamp(cap);
+      const glove = near ? white : shadowRamp(white);
+      segment(shoulder,48+p.dy,elbow,bend,6,armRamp);
+      segment(elbow,bend,x,y,5,armRamp);
+      dome(x-7,y-7,15,15,glove);
+      oval(x-6,y,6,5,glove[3]);
+      box(x-2,y-4,4,2,glove[4]);
+      if (snow) {
+        box(x+3,y+1,4,3,near ? gold[2] : gold[1]);
+        box(x+5,y+2,2,1,near ? gold[4] : gold[2]);
+      }
     }
     leg(p.rearFoot,false);
     leg(p.frontFoot,true);
@@ -398,18 +589,20 @@ const PixelArt = (() => {
     return () => arm(p.frontHand,true);
   }
 
-  function player(ctx, name, power, blink, poseName, side, motion) {
+  function player(ctx, name, power, blink, poseName, side, motion, form) {
     const {box, oval, dome} = brushes(ctx);
     const fly = power === 'fly', snow = power === 'penguin';
+    const big = form === 'big' && power === 'small';
     const cap = fly ? leather : snow ? teal : power === 'ice' ? aqua : power === 'fire' ? white : red;
     const suit = power === 'fire' ? red : snow ? teal : blue;
     const p = animatedPose(poseName,motion,side);
+    const wave = p && p.wave ? p.wave*Math.PI*2 : 0;
     const jump = name === 'marioJump';
-    if (p && (side || p.step !== undefined)) return profile(ctx,p,cap,suit,power);
+    if (p && (side || p.step !== undefined)) return profile(ctx,p,cap,suit,power,form);
 
     let frontArm;
     if (p) {
-      frontArm = limbs(ctx,p,cap,suit);
+      frontArm = limbs(ctx,p,cap,suit,power);
       ctx.save();
       ctx.translate(Math.round(p.lean/2),p.dy);
     } else {
@@ -430,19 +623,31 @@ const PixelArt = (() => {
         const foot = (side < 0 ? 10 : 30) - 3;
         const y = 75;
         const w = 18;
+        const boot = snow ? gold : leather;
         box(foot+2,y,w-5,6,ink);
-        box(foot+3,y+1,w-7,4,leather[2]);
+        box(foot+3,y+1,w-7,4,boot[2]);
         oval(foot,y+2,w,11,ink);
         box(foot+1,y+8,w-2,4,ink);
-        oval(foot+1,y+2,w-2,8,leather[1]);
-        oval(foot+2,y+2,w-5,6,leather[2]);
-        oval(foot+3,y+3,9,3,leather[3]);
-        box(foot+5,y+3,5,1,leather[4]);
+        oval(foot+1,y+2,w-2,8,boot[1]);
+        oval(foot+2,y+2,w-5,6,boot[2]);
+        oval(foot+3,y+3,9,3,boot[3]);
+        box(foot+5,y+3,5,1,boot[4]);
         box(foot+2,y+9,w-4,1,'#f89448');
+        if (snow) {
+          box(foot+7,y+5,1,5,ink);
+          box(foot+10,y+5,1,5,ink);
+        }
       }
     }
+    // 圍巾尾先鋪在肩後，正面待機也能看出裝備輪廓。
+    const scarf = scarfRamp(power);
+    scarfFront(ctx,p,scarf,fly);
     // 衣領、袖口與有縫線的背帶。
     dome(6, 40, 40, 24, cap);
+    if (big) {
+      dome(2, 37, 48, 11, cap);
+      box(7, 40, 38, 1, cap[4]);
+    }
     dome(9, 51, 34, 18, suit);
     box(12, 57, 28, 6, suit[2]);
     for (let s of [-1,1]) {
@@ -458,14 +663,23 @@ const PixelArt = (() => {
       dome(hand+1, y-6, 11, 14, cap);
       dome(hand, y+1, 12, 12, white);
       oval(hand+(s === -1 ? 8 : 0), y+3, 4, 6, '#cde3fa');
+      if (snow) {
+        box(hand+(s === -1 ? 8 : 0), y+6, 3, 2, gold[3]);
+      }
     }
-    if (snow) dome(16, 48, 20, 20, white);
-    else {
+    if (snow) {
+      dome(16, 48, 20, 20, white);
+      oval(19, 51, 14, 9, '#fff');
+    } else {
       box(19,58,14,5,suit[1]);
       box(20,58,12,4,suit[3]);
       box(19,57,14,1,suit[4]);
       box(22,63,8,1,suit[0]);
+      dome(23,56,8,7,gold);
+      box(25,58,4,3,gold[4]);
     }
+    chestEmblem(ctx,power,26,45);
+    scarfKnot(ctx,scarf,true);
 
     if (p) ctx.translate(p.lean - Math.round(p.lean/2), 0);
     // 頭髮、耳朵、帽簷投影以及臉頰的反光。
@@ -480,6 +694,11 @@ const PixelArt = (() => {
     for (const x of [12,34]) {
       oval(x,31,7,5,'#f67961');
       box(x+1,32,3,1,'#ffb489');
+    }
+    if (snow) {
+      oval(10,17,32,21,white[3]);
+      oval(12,19,28,17,'#fffdf4');
+      box(14,34,24,2,'#dfe9f7');
     }
     // 眼白、深色瞳孔、藍色下緣與捕光點。跳起時抬眉，跑步時略微收眉。
     for (const x of [15,30]) {
@@ -523,6 +742,11 @@ const PixelArt = (() => {
         dome(x+2,6,10,9,aqua);
         box(x+4,7,3,2,'#fff');
       }
+      for (const x of [3,41]) {
+        box(x,18,4,8,leather[0]);
+        box(x,24,4,2,gold[2]);
+        box(x+1,25,1,1,'#fff3b0');
+      }
     } else if (snow) {
       for (const x of [16,31]) {
         oval(x,6,6,7,'#fff');
@@ -535,6 +759,7 @@ const PixelArt = (() => {
       box(27,7,2,5,'#fff');
       box(26,9,4,1,'#fff');
     }
+    capCrest(ctx,power,wave,true);
     if (p) {
       ctx.restore();
       frontArm();
@@ -593,6 +818,16 @@ const PixelArt = (() => {
         segment(hip+Math.round(dx/2)+5,63-hop,x,y,5,ramp);
       }
       boot(brush,x,y,angle,ramp,sole);
+      // 鞋尖抓地爪與鞋口反光，讓小尺寸下鞋子和地面分開。
+      const tip = near ? colors[4] : colors[1];
+      for (const i of [8,11]) {
+        box(x+i,sole-4,2,3,ink);
+        box(x+i,sole-3,1,2,tip);
+      }
+      if (shell) {
+        box(x-4,sole-12-lift,9,2,green[1]);
+        box(x-2,sole-12-lift,5,1,green[4]);
+      }
     }
     function arm([,,,dx,dy],near) {
       const ramp = near ? gold : shadowRamp(gold);
@@ -600,21 +835,72 @@ const PixelArt = (() => {
       segment(34,36-hop,32+Math.round(dx/2),46-hop,5,ramp);
       segment(32+Math.round(dx/2),46-hop,x,y,5,ramp);
       dome(x-6,y-6,13,13,ramp);
+      // 龜殼色袖口與三趾爪，手臂在輪廓外側也能讀出形狀。
+      box(x-6,y-2,12,2,green[1]);
+      box(x-4,y-2,6,1,green[4]);
+      for (let i=0;i<3;i++) {
+        box(x+4,y-3+i*3,3,2,ink);
+        box(x+4,y-2+i*3,2,1,near ? '#fff3b0' : ramp[3]);
+      }
+    }
+    function clawArm(near) {
+      const ramp = near ? leather : shadowRamp(leather);
+      const x = near ? 50-Math.round(turn*4) : 2+Math.round(turn*4);
+      const y = 38-hop+(near ? 0 : 2);
+      const root = near ? 45 : 7;
+      segment(root,38-hop,x,y,4,ramp);
+      dome(x-5,y-5,11,10,ramp);
+      const tip = near ? x+3 : x-8;
+      for (let i=0;i<3;i++) {
+        box(tip,y-3+i*3,4,2,ink);
+        box(tip+(near?1:0),y-2+i*3,2,1,near ? '#ffe7a8' : ramp[2]);
+      }
     }
     foot(back,false);
     if (shell && turn<0.5) arm(back,false);
+    else if (!shell) clawArm(false);
     ctx.save();
     ctx.translate(0,-hop);
     if (shell) {
       // 轉身時先收起四肢，頭部轉向前方，背甲收至身後。
+      box(shift(-2,1),43,7,5,ink);
+      box(shift(0,3),44,5,3,green[2]);
+      box(shift(0,3),46,4,1,green[4]);
       dome(shift(15,9),23,shift(35,42),39,gold);
+      // 腹甲亮面，讓身體前側和背甲分層。
+      for (let i=0;i<3;i++) {
+        const bx = shift(35,17), by = 34+i*6;
+        box(bx,by,shift(14,16),3,'#f8e6a8');
+        box(bx,by+2,shift(14,16),1,'#c3812e');
+        box(bx+1,by,shift(8,10),1,'#fff4c4');
+      }
       dome(shift(28,12),3,shift(31,36),28,gold);
+      // 頭頂小冠貼著頭殼後緣，轉身時仍保持圓潤爬蟲輪廓。
+      for (let i=0;i<3;i++) {
+        const cx = shift(33,17)+i*4;
+        const top = 2+i;
+        box(cx,top,5,7-i,ink);
+        box(cx+1,top+1,3,5-i,green[2]);
+        if (i===0) box(cx+1,top+1,2,2,green[4]);
+      }
       dome(shift(42,19),17,22,14,gold);
+      const mouth = shift(48,24);
+      box(mouth,25,12,1,'#8a4a1e');
+      box(shift(51,27),21,2,2,ink);
+      box(shift(52,28),22,1,1,'#fff3b0');
       box(shift(54,34),22,3,2,leather[0]);
       box(shift(48,25),28,11,2,leather[1]);
       const rim = shift(1,6);
       dome(rim,shift(19,30),shift(37,48),shift(44,35),white);
       dome(rim+1,shift(21,32),shift(31,46),shift(39,30),green);
+      // 背甲盾片分隔與弧形光澤，保持龜殼而不是單色圓球。
+      for (let i=0;i<3;i++) {
+        box(rim+5,30+i*8,19-i*2,1,green[1]);
+        box(rim+7,31+i*8,8,1,green[3]);
+      }
+      box(rim+4,23,11,2,'#f4ffe9');
+      box(rim+3,27,2,8,'#d8ffe9');
+      oval(rim+14,36,8,4,green[3]);
       dome(shift(6,17),shift(29,35),shift(21,26),23,green,'#134445');
       box(shift(11,16),shift(26,35),7,2,'#efffb5');
       box(shift(7,12),shift(29,38),4,2,'#ddff9c');
@@ -626,13 +912,22 @@ const PixelArt = (() => {
       }
     } else {
       dome(shift(2,3),3,50,42,leather);
+      // 菌傘斑點、下緣陰影與鞋尖爪，讓圓形身體有前後層次。
+      oval(shift(2,3),38,50,8,leather[0]);
+      oval(shift(10,6),9,12,8,leather[3]);
+      oval(shift(30,8),10,10,7,leather[3]);
+      box(shift(13,8),10,5,1,leather[4]);
+      box(shift(33,10),11,4,1,leather[4]);
       oval(6,31,18,10,leather[1]);
       dome(shift(18,9),29,38,19,skin);
       oval(shift(36,19),36,19,6,ink);
       box(shift(46,32),35,4,5,'#fff');
       box(shift(47,33),40,2,2,'#fff');
-      box(12,12,5,2,'#fff2aa');
-      box(17,10,9,2,'#ffe69b');
+      // 兩顆小獠牙從嘴緣伸出，剪影在縮小時仍看出是敵人。
+      box(shift(24,11),41,3,3,'#fff9e5');
+      box(shift(33,21),41,3,3,'#fff9e5');
+      box(shift(12,10),12,5,2,'#fff2aa');
+      box(shift(17,9),10,9,2,'#ffe69b');
       for (const x of turn>0.4 ? [shift(32,12),shift(43,30)] : [shift(32,12)]) {
         oval(x,16,15,16,'#fff9dd');
         oval(x+shift(8,5),18,7,13,ink);
@@ -644,10 +939,11 @@ const PixelArt = (() => {
     if (shell && turn>=0.5) arm(back,false);
     foot(front,true);
     if (shell) arm(front,true);
+    else clawArm(true);
   }
 
-  function sprite(name, power = '', blink = false, poseName = '', side = false, motion = null) {
-    const key = [name,power,blink,poseName,side,motion && Object.values(motion)].join('|');
+  function sprite(name, power = '', blink = false, poseName = '', side = false, motion = null, form = '') {
+    const key = [name,power,blink,poseName,side,motion && Object.values(motion),form].join('|');
     if (cache.has(key)) {
       const image = cache.get(key);
       cache.delete(key);
@@ -667,7 +963,7 @@ const PixelArt = (() => {
       // 保留原幀的衣料底色，四肢改用關節姿勢繪製。
       ctx.drawImage(base, 8, 24, 10, 6, 16, 48+poses[poseName].dy, 20, 12);
     } else if (hero) ctx.drawImage(base, 0, 0, c.width, c.height);
-    if (hero) player(ctx, name, power, blink, poseName, side, motion);
+    if (hero) player(ctx, name, power, blink, poseName, side, motion, form);
     else enemy(ctx, name, poseName, motion);
     // 限制形態、速度、落地與轉身的組合數量，淘汰最久未繪製的姿勢。
     if (cache.size >= 320) cache.delete(cache.keys().next().value);

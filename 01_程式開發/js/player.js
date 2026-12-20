@@ -330,12 +330,27 @@ class Player {
     const side = !!pose && (moving || this.pivot || this.sliding || pose === 'wall');
     const direction = moving ? Math.sign(this.vx) : this.facing;
     const motion = pose ? Motion.sample(this,alpha,true) : null;
-    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose, side, motion);
+    const img = PixelArt.sprite(name, this.power, !pose && this.blinkClock > 3.68, pose, side, motion, this.form);
     if (img) {
       const w = this.w + 4;
       const h = this.h;
       const extraX = pose ? w*PixelArt.padX/52 : 0;
       const extraY = pose ? h*PixelArt.padY/88 : 0;
+      // 落地時鞋邊揚起短塵，隨緩衝時間擴散淡出；只影響繪圖。
+      if (this.landTime > 0 && ctx.fillRect) {
+        const t = 1 - this.landTime/Motion.landing;
+        const strength = Math.min(1, this.impact || 1);
+        ctx.save();
+        ctx.globalAlpha = 0.42 * Math.max(0, this.landTime/Motion.landing) * strength;
+        ctx.fillStyle = '#e8f4e1';
+        for (const s of [-1,1]) {
+          const dx = x + this.w/2 + s*(this.w*0.32 + 3 + t*9);
+          const dy = y + this.h - 3;
+          ctx.fillRect(dx-2, dy, 4+Math.round(t*3), 2);
+          ctx.fillRect(dx+s*3, dy-3-Math.round(t*2), 2, 2);
+        }
+        ctx.restore();
+      }
       if (this.onGround) PixelArt.shadow(ctx, x, y+this.h, this.w);
       ctx.save();
       ctx.translate(x + this.w/2, y + this.h);

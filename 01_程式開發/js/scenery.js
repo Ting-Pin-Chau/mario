@@ -51,19 +51,24 @@ const Scenery = (() => {
     const {rect,oval} = brushes(ctx);
     const rand = random(273+index);
     const night = index===4;
-    const [zenith,mid,horizon,disc] = [
+    let [zenith,mid,horizon,disc] = [
       ['#358aff','#7ddcff','#fff7bd','#fffedd'],
       ['#ed764d','#ffbd72','#fff1b9','#fff9c6'],
       ['#3261b8','#69d7ed','#ffeadf','#efffff'],
       ['#6453c2','#cd9be9','#ffddaa','#fff5cd'],
       ['#221d4a','#763565','#ff9462','#ffda91']
     ][index];
+    // 冰原路線 B＝極光夜：整片天空換成深藍紫夜色，與路線 A 的蒼白白日陽明顯對照。
+    if (index===2 && challenge) [zenith,mid,horizon] = ['#151242','#2c2f74','#544a8e'];
     const bg=ctx.createLinearGradient(0,15,0,night ? 222 : 165);
     bg.addColorStop(0,zenith);
     bg.addColorStop(0.56,mid);
     bg.addColorStop(1,horizon);
     rect(bg,0,0,480,height);
-    if (challenge) rect(LEVELS[index].skyColor+(night ? '66' : '35'),0,0,480,height);
+    // 路線色調：A 偏清晨暖金、B 偏黃昏冷紫，讓同一主題兩條路線光照明顯不同。
+    // 冰原路線 B 的夜空本身已是冷紫調，不再疊色，避免干擾彎月咬合的配色。
+    if (challenge) { if (index!==2) rect('#7a4fa03d',0,0,480,height); }
+    else rect('#ffd98a26',0,0,480,height);
     if (index===2) {
       // 高空薄薄的極光帶
       for (let x=0;x<480;x++) {
@@ -80,17 +85,38 @@ const Scenery = (() => {
         rect('#fff7ed82',x,y-2,1,5);
       }
     }
-    const x=[136,119,162,138,150][index], y=[69,77,62,79,89][index];
-    const r=[18,29,16,24,24][index];
-    const glow=ctx.createRadialGradient(x,y,r-1,x,y,r*3.9);
-    glow.addColorStop(0,night?'#ff9a51aa':'#fffbc3dc');
+    // 天體：每主題、每路線不同位置／大小／色溫，避免五關同款太陽。
+    // 草原 A＝清晨高陽、B＝秋日低陽；冰原 A＝蒼白白日陽、B＝極光夜月。
+    const dx=[136,119,162,138,150][index], dy=[69,77,62,79,89][index];
+    const dr=[18,29,16,24,24][index];
+    const x=challenge ? dx+46 : dx-24;
+    const y=challenge ? dy+34 : dy-16;
+    const r=challenge ? dr+4 : dr-2;
+    const discColor=night ? '#ffda91'
+      : index===2 ? (challenge ? '#eef4ff' : '#fffbe8')
+      : index===1 ? (challenge ? '#ffcf7a' : '#fff3c0')
+      : index===0 ? (challenge ? '#ffe9a8' : '#fffbe0')
+      : disc;
+    const glowColor=night ? '#ff9a51aa'
+      : index===2 ? (challenge ? '#bcd6ff66' : '#fffbc3dc')
+      : index===1 ? '#ffcf8ab0'
+      : '#fffbc3dc';
+    // 冰原路線 B 的月亮改用緊鄰的光暈半徑，讓周圍夜空維持純色，彎月咬合才乾淨。
+    const glowR=(index===2 && challenge) ? r*1.5 : r*3.9;
+    const glow=ctx.createRadialGradient(x,y,r-1,x,y,glowR);
+    glow.addColorStop(0,glowColor);
     glow.addColorStop(1,'#ffdfad00');
     rect(glow,0,0,480,height);
     oval('#fff4cf22',x,y,r+8,r+8);
     oval('#fffbe839',x,y,r+3,r+3);
-    oval(disc,x,y,r,r);
+    oval(discColor,x,y,r,r);
     if (night) {
-      for (const [dx,dy,s] of [[-11,8,5],[-4,14,3],[12,-8,4],[7,-13,2]]) oval('#ec916c55',x+dx,y+dy,s,s);
+      for (const [dx2,dy2,s] of [[-11,8,5],[-4,14,3],[12,-8,4],[7,-13,2]]) oval('#ec916c55',x+dx2,y+dy2,s,s);
+    }
+    // 冰原路線 B＝極光夜：掛一輪彎月，與路線 A 的白日陽對照。咬合色貼近該高度夜空。
+    if (index===2 && challenge) {
+      oval('#f4f8ff',x,y,r,r);
+      oval('#2c2f74',x+r*0.42,y-r*0.28,r*0.86,r*0.86);
     }
     for (let i=0;i<23;i++) {
       const a=rand(480), b=73+rand(72);
@@ -595,13 +621,16 @@ const Scenery = (() => {
       ctx.translate(0,-y);
       paint(brushes(ctx));
       // 地平線附近降低反差，讓跳台與敵人有清楚的外輪廓。
-      if (y===94 && index!==4) {
-        const haze=ctx.createLinearGradient(0,142,0,222);
+      // 中景加一層更淡的霧，與近景霧拉出遠近透視；城堡夜空維持高對比。
+      if ((y===94 || y===42) && index!==4 && !(index===0 && y===42)) {
+        const top = y===94 ? 142 : 96;
+        const haze=ctx.createLinearGradient(0,top,0,222);
         haze.addColorStop(0,'#fff9e800');
-        haze.addColorStop(1,['#a7e6ae54','#ffe3904a','#b7e8ff72','#ffe6f13d'][index]);
+        const tint=['#a7e6ae54','#ffe3904a','#b7e8ff72','#ffe6f13d'][index];
+        haze.addColorStop(1, y===94 ? tint : tint.slice(0,7)+'20');
         ctx.globalCompositeOperation='source-atop';
         ctx.fillStyle=haze;
-        ctx.fillRect(0,142,period,114);
+        ctx.fillRect(0,top,period,222-top);
       }
       layers.push({canvas:ctx.canvas,y:y*2,speed});
     }

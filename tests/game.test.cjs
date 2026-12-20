@@ -940,6 +940,29 @@ test('十關靜態地形只畫在格內，跨區塊的相鄰地面沒有多餘�
   assert.ok(seams>0);
 });
 
+test('十關選配小跳台：階梯可達（首跳升3格、次級升1格、間隔1欄）、金幣成弧、旗幟與道具保留', () => {
+  const { LEVEL: l, CAMPAIGNS } = setup();
+  const roads = [[30, 14, 1], [116, 12, 1], [76, 11, 2], [35, 14, 1], [90, 14, 1],
+                 [30, 14, 1], [135, 14, 2], [92, 13, 2], [40, 10, 1], [65, 14, 1]];
+  CAMPAIGNS.forEach((route, ci) => route.forEach((stage, li) => {
+    const [c, surf, steps] = roads[ci * 5 + li];
+    l.selectCampaign(ci);
+    l.load(li);
+    const platforms = steps > 1 ? [[0, -3, 2], [3, -4, 2]] : [[0, -3, 2]];
+    let prevRow = surf;
+    for (const [dx, dy, len] of platforms) {
+      assert.ok(prevRow - (surf + dy) >= 1 && prevRow - (surf + dy) <= 3, `路線${ci}第${li}關階梯上升不合`);
+      for (let i = 0; i < len; i++) assert.ok(l.isSolid(c + dx + i, surf + dy), `路線${ci}第${li}關跳台 ${c + dx + i},${surf + dy}`);
+      prevRow = surf + dy;
+    }
+    const arcCoins = l.coins.filter(m =>
+      m.x >= (c - 1) * 32 && m.x < (c + 8) * 32 && m.y >= (surf - 5) * 32 && m.y < (surf - 1) * 32);
+    assert.ok(arcCoins.length >= (steps > 1 ? 7 : 4), `路線${ci}第${li}關金幣弧只有 ${arcCoins.length} 枚`);
+    assert.ok(l.flag && stage.items.length === 4 && stage.map[13].includes('P'));
+  }));
+  l.selectCampaign(0);
+});
+
 test('雲層、風車與窗火在暫停時保持原相位，重新開關卡時重設', () => {
   const {g,save,tick}=setup();
   save.data.unlocked=5;

@@ -295,6 +295,49 @@ const CHALLENGE = [
 const CAMPAIGNS = [ADVENTURE, CHALLENGE];
 let LEVELS = ADVENTURE;
 
+// 選配小跳台階梯（每關手工挑一個安全點）：[跳台左欄, 基底面列, 級數]，基底面為起跳地面／平台頂列。
+// 首跳升 3 格（< 完整跳高約 4.5 格），第二級再升 1 格、間隔 1 欄（放開跳躍鍵的短跳即可上）後落回基底面。
+// 金幣沿斜線上升、越過跳台頂端再沿拋物線下降指向落點；只填空白格，不覆蓋原有方塊／道具／敵人／水管。
+const HIGH_ROADS = {
+  '0,0': [30, 14, 1], '0,1': [116, 12, 1], '0,2': [76, 11, 2], '0,3': [35, 14, 1], '0,4': [90, 14, 1],
+  '1,0': [30, 14, 1], '1,1': [135, 14, 2], '1,2': [92, 13, 2], '1,3': [40, 10, 1], '1,4': [65, 14, 1]
+};
+
+function addHighRoad(level, start, surf, steps) {
+  const width = Math.max(...level.map.map(row => row.length));
+  const grid = level.map.map(row => row.padEnd(width, ' ').split(''));
+  const put = (col, row, ch) => {
+    if (row >= 0 && row < grid.length && col >= 0 && col < width && grid[row][col] === ' ') {
+      grid[row][col] = ch;
+    }
+  };
+  const platform = (col, row, length) => {
+    for (let i = 0; i < length; i++) put(col + i, row, '#');
+  };
+  platform(start, surf - 3, 2);
+  const leftRow = grid[surf - 3][start - 1] === ' ' ? surf - 3 : surf - 4;
+  const coins = [
+    [start - 1, leftRow], [start, surf - 4], [start + 1, surf - 4], // 斜線上升
+    [start + 2, surf - 3]                                            // 弧頂
+  ];
+  if (steps > 1) {
+    platform(start + 3, surf - 4, 2);
+    coins.push(
+      [start + 3, surf - 5], [start + 4, surf - 5],                  // 越過第二級
+      [start + 5, surf - 4], [start + 6, surf - 3], [start + 7, surf - 2] // 拋物線下降至落點
+    );
+  } else {
+    coins.push([start + 3, surf - 2]);                               // 下降至下一平台／地面
+  }
+  for (const [col, row] of coins) put(col, row, 'o');
+  level.map = grid.map(row => row.join(''));
+}
+
+CAMPAIGNS.forEach((route, ci) => route.forEach((level, li) => {
+  const road = HIGH_ROADS[`${ci},${li}`];
+  if (road) addHighRoad(level, road[0], road[1], road[2]);
+}));
+
 const LEVEL = {
   selectCampaign(index) {
     LEVELS = CAMPAIGNS[index];
