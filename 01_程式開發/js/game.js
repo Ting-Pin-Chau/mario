@@ -403,6 +403,9 @@ const GAME = {
     this.lastMenu = key;
     return true;
   },
+  shakeTimer: 0,              // 畫面震動剩餘時間（秒）
+  shakeMag: 0,                // 畫面震動幅度（像素）
+  shakeDur: 1,                // 畫面震動原始持續時間（衰減用）
 
   init() {
     this.canvas = document.getElementById('game');
@@ -490,6 +493,8 @@ const GAME = {
     this.transitionTarget = null;
     this.transitionPhase = 'none';
     this.flagTopBonusGiven = false;
+    this.shakeTimer = 0;
+    this.shakeMag = 0;
   },
 
   pause() {
@@ -506,8 +511,30 @@ const GAME = {
     else this.enterMenu();
   },
 
+  // 音量按鍵：［ ］＝音效音量、－ ＝＝音樂音量（所有狀態都生效，即時存檔）
+  handleVolumeKeys() {
+    const STEP = 0.05;
+    let changed = false;
+    if (Input.consume('sfxup'))   { SOUND.setSfxVolume(SAVE.getVol('sfx') + STEP); changed = true; }
+    if (Input.consume('sfxdown')) { SOUND.setSfxVolume(SAVE.getVol('sfx') - STEP); changed = true; }
+    if (Input.consume('bgmup'))   { SOUND.setBgmVolume(SAVE.getVol('bgm') + STEP); changed = true; }
+    if (Input.consume('bgmdown')) { SOUND.setBgmVolume(SAVE.getVol('bgm') - STEP); changed = true; }
+    if (!changed) return;
+
+    // 回饋：遊戲中顯示漂浮文字，暫停中顯示提示（暫停時世界凍結但提示仍更新），
+    // 選單／商店顯示提示訊息
+    const text = `音效音量 ${Math.round(SAVE.getVol('sfx') * 100)}％｜音樂音量 ${Math.round(SAVE.getVol('bgm') * 100)}％`;
+    if (this.state === 'playing') {
+      this.addFloatText(text, this.player.x, this.player.y - 40);
+    } else {
+      this.menuMsg = text;
+      this.menuMsgTimer = 2;
+    }
+  },
+
   update(dt) {
     Input.update(dt);
+    this.handleVolumeKeys();
     if (Input.consume('mute')) SOUND.toggleMute();
     if (this.state === 'paused') {
       if (Input.consume('menu')) this.enterMenu();
@@ -516,6 +543,12 @@ const GAME = {
         this.snapshotMotion();
         Input.buffer = {};
         SOUND.resumeMusic();
+      }
+      // 暫停中：不更新遊戲邏輯，僅續行震動計時與提示訊息；提示顯示期間保持重繪
+      this.updateShake(dt);
+      if (this.menuMsgTimer > 0) {
+        this.menuMsgTimer -= dt;
+        this.drawPause = true;
       }
       return;
     }
@@ -613,7 +646,10 @@ const GAME = {
         this.player.flyTakeoff();
       } else if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
         const p = this.player.tryFire();
-        if (p) this.projectiles.push(p);
+        if (p) {
+          this.projectiles.push(p);
+          SOUND.play('shoot');
+        }
       }
     }
 
@@ -640,6 +676,7 @@ const GAME = {
     this.flagCollision();
     if (this.state === 'playing') this.checkPipe();
     this.updateCamera();
+    this.updateShake(dt);
     this.updateFloatTexts(dt);
     this.updateBumpAnims(dt);
     this.updatePopItems(dt);
@@ -654,6 +691,7 @@ const GAME = {
       for (const e of this.enemies) {
         if (!e.alive || e.squishTimer > 0 || e.frozen) continue;
         if (this.overlaps(p, e)) {
+          SOUND.play('hit'); // 投射物命中音效
           if (p.kind === 'ice') {
             // 冰球：冰凍敵人（不殺死）
             e.freeze();
@@ -784,6 +822,8 @@ const GAME = {
   playerDamaged() {
     const p = this.player;
     if (!p.hurt()) return false; // 已有無敵保護：這次傷害無效
+    SOUND.play('hurt');
+    this.shake(CONFIG.SHAKE.HURT_TIME, CONFIG.SHAKE.HURT_MAG); // 畫面震動：受傷
     if (p.power !== 'small') {
       // 失去變身（火焰／冰凍能力），變回大形態
       p.power = 'small';
@@ -875,6 +915,7 @@ const GAME = {
       this.score += CONFIG.BRICK.BREAK_SCORE;
       this.addFloatText('+' + CONFIG.BRICK.BREAK_SCORE, col * W + W / 2, row * W);
       this.spawnDebris(col, row);
+      this.shake(CONFIG.SHAKE.BREAK_TIME, CONFIG.SHAKE.BREAK_MAG); // 畫面震動：撞碎磚塊
     } else {
       // 小形態：只晃動（重用頂起動畫，結束後保留brick類型）
       cell.type = 'bumping';
@@ -1190,6 +1231,7 @@ const GAME = {
 
   loseLife() {
     this.lives--;
+    this.shake(CONFIG.SHAKE.DEATH_TIME, CONFIG.SHAKE.DEATH_MAG); // 畫面震動：失去生命
     if (this.lives <= 0) {
       this.state = 'gameover';
       SAVE.record(this.score);
@@ -1209,6 +1251,21 @@ const GAME = {
   updateCamera() {
     const target = this.player.x + this.player.w / 2 - VIEW_W / 2;
     this.camX = Math.max(0, Math.min(target, LEVEL.width * CONFIG.TILE - VIEW_W));
+  },
+
+  // 畫面震動：觸發（幅度越大越明顯；多次觸發取最強者）
+  shake(time, mag) {
+    if (mag > this.shakeMag) { this.shakeMag = mag; this.shakeTimer = time; this.shakeDur = time; }
+  },
+
+  // 震動計時：時間線性衰減幅度（開頭強、結尾弱），歸零後停止
+  updateShake(dt) {
+    if (this.shakeTimer <= 0) return;
+    this.shakeTimer -= dt;
+    if (this.shakeTimer <= 0) {
+      this.shakeTimer = 0;
+      this.shakeMag = 0;
+    }
   },
 
   addFloatText(text, x, y) {
@@ -1274,6 +1331,13 @@ const GAME = {
       return;
     }
 
+    // 畫面震動：世界層整體平移（HUD 在 restore 後繪製，不受影響）
+    if (this.shakeTimer > 0) {
+      ctx.save();
+      const mag = this.shakeMag * this.shakeTimer / this.shakeDur;
+      ctx.translate(Math.round(Math.sin(this.shakeTimer * 137) * mag), Math.round(Math.cos(this.shakeTimer * 173) * mag));
+    }
+
     // 背景裝飾（山、雲、灌木）
     this.renderBackground(ctx);
 
@@ -1293,6 +1357,7 @@ const GAME = {
     this.renderFloatTexts(ctx);
     // 暗角在角色和金幣後方，保留前景飄動的餘燼。
     if (this.isCastleLevel()) this.renderCastleParticles(ctx);
+    if (this.shakeTimer > 0) ctx.restore();
     this.renderHUD(ctx);
 
     // 水管傳送淡入淡出
@@ -1305,7 +1370,7 @@ const GAME = {
     }
 
     if (this.state === 'gameover') this.renderOverlay(ctx, '遊戲結束', `得分 ${this.score}　空白鍵重試　／　Esc 返回選單`);
-    if (this.state === 'paused') this.renderOverlay(ctx, '已暫停', 'P 繼續遊戲　／　Esc 返回選單');
+    if (this.state === 'paused') this.renderOverlay(ctx, '已暫停', this.menuMsgTimer > 0 ? this.menuMsg : 'P 繼續遊戲　／　Esc 返回選單');
     if (this.state === 'clear') {
       const last = this.currentLevel === LEVELS.length - 1;
       const next = last ? '空白鍵返回選單' : `${Math.ceil(this.clearDelay)} 秒後進入下一關　空白鍵立即繼續`;

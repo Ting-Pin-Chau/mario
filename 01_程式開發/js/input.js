@@ -9,8 +9,11 @@ const Input = {
     'w': 'jump', 'arrowup': 'jump', ' ': 'jump',
     'j': 'fire',  // J＝技能（火球／冰球）
     's': 'down', 'arrowdown': 'down',
-    'p': 'pause', 'm': 'mute', 'enter': 'accept',
-    'escape': 'menu'  // ESC＝回主選單
+    'p': 'pause',          // P＝暫停／繼續（遊戲中）
+    'm': 'mute', 'enter': 'accept',
+    'escape': 'menu',      // ESC＝回主選單
+    '[': 'sfxdown', ']': 'sfxup',   // ［ ］＝音效音量減／增
+    '-': 'bgmdown', '=': 'bgmup'    // － ＝＝音樂音量減／增
   },
 
   sources: new Map(),

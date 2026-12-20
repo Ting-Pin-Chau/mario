@@ -6,6 +6,7 @@ const SAVE = {
   defaults() {
     return {
       coins: 0, unlocked: 1, best: 0, finished: false, volume: 0.6, muted: false,
+      sfxVol: 1.0, bgmVol: 0.3,  // 音效／音樂獨立音量（0～1）
       campaign: 0, spaceSkill: false,
       alternate: { unlocked: 1, best: 0, finished: false },
       owned: {
@@ -56,6 +57,8 @@ const SAVE = {
       }
       const equipped = charmSave && saved.equipped === 'star' ? 'charm' : saved.equipped;
       if (typeof equipped === 'string' && data.owned[equipped] === true) data.equipped = equipped;
+      if (typeof saved.sfxVol === 'number') data.sfxVol = Math.max(0, Math.min(1, saved.sfxVol));
+      if (typeof saved.bgmVol === 'number') data.bgmVol = Math.max(0, Math.min(1, saved.bgmVol));
     } catch {
       this.persistent = false;
     } finally {
@@ -108,5 +111,10 @@ const SAVE = {
     this.data.equipped = this.data.equipped === kind ? 'small' : kind;
     this.save();
     return true;
+  },
+
+  // 取得音量（kind：'sfx'＝音效｜'bgm'＝音樂）
+  getVol(kind) {
+    return kind === 'bgm' ? this.data.bgmVol : this.data.sfxVol;
   }
 };
