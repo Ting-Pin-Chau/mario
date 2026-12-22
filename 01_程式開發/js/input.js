@@ -80,12 +80,11 @@ const Input = {
     this.connected = !!pad;
     const held = i => !!pad?.buttons[i]?.pressed;
     const axis = i => pad?.axes[i] || 0;
-    const controls = {
-      left: held(14) || axis(0) < -0.45, right: held(15) || axis(0) > 0.45,
-      down: held(13) || axis(1) > 0.45, jump: held(0), fire: held(2),
-      menu: held(1), pause: held(9)
-    };
-    for (const [action, value] of Object.entries(controls)) this.set('pad-' + action, action, value);
+    let mask=0;
+    for(const button of [0,1,2,9,13,14,15]) if(held(button)) mask|=1<<button;
+    const bits=Core.api.gamepad(axis(0),axis(1),mask);
+    ['left','right','down','jump','fire','menu','pause'].forEach((action,index)=>
+      this.set('pad-'+action,action,!!(bits & (1<<index))));
   },
 
   confirm() {
@@ -128,7 +127,7 @@ const Input = {
   update(dt) {
     this.pollPad();
     for (const key in this.buffer) {
-      if (this.buffer[key] > 0) this.buffer[key] -= dt;
+      this.buffer[key]=Core.api.bufferTime(this.buffer[key],dt);
     }
   }
 };

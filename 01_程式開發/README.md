@@ -1,8 +1,6 @@
 # 五境大冒險｜開發說明
 
-瑪利歐風格 2D 動作遊戲，使用 HTML5 Canvas + 原生 JavaScript 製作。
-**免安裝**：素材與音效都在本資料夾內，不需要任何外部依賴。
-直接開啟 `index.html`，無需編譯或安裝套件。鍵盤、觸控、手把與商店說明見 [使用說明](../05_測試與文件/使用說明.md)。
+遊戲以 C17 和 WebAssembly 驅動，搭配 JavaScript 與 Canvas 繪製。Windows 可用 Play.bat 啟動遊戲，需安裝 Python 3。已包含編譯成品。詳見 [C 版說明](C版說明.md)。
 
 ## 如何執行
 
@@ -23,7 +21,7 @@
 | `S`（或 `↓`） | 空中快速落下 |
 | 空中貼牆＋按住朝牆的方向鍵 | 蹬牆緩降（角色慢速下滑，有藍色光暈提示） |
 | 蹬牆緩降中按跳躍鍵 | 蹬牆跳（往反方向彈出） |
-| `空白鍵` | 技能：火焰花／冰凍花＝發射彈幕；飛行帽＝起飛／助推 |
+| `空白鍵` | 預設跳躍，可切換為技能鍵。J 為技能鍵 |
 | 企鵝形態：雪地上按住 `A`/`D`＋按一次 `S` | 高速滑行（撞怪即殺、側撞可破紅磚） |
 | `P` | 暫停／繼續（僅遊戲中有效） |
 | `ESC` | 回主選單（暫停中也可用） |
@@ -76,37 +74,9 @@
 
 ## 檔案結構
 
-```
-01_程式開發/
-├── index.html          # 入口（載入 css/js/assets）
-├── css/
-│   └── style.css       # 畫版/版面樣式
-├── js/
-│   ├── config.js       # 全域數值設定（重力、速度、價格、分數…）
-│   ├── input.js        # 鍵盤、觸控、手把輸入與緩衝（空白鍵＝跳躍、J＝技能）
-│   ├── assets.js       # 素材載入與管理
-│   ├── sound.js        # Web Audio 音效／BGM（載入、播放、音量控制）
-│   ├── save.js         # localStorage 存檔（金幣/解鎖/購買/裝備/音量）
-│   ├── level.js        # 關卡資料（LEVELS，兩條路線，每關 16 列，寬度按地圖判定，含 items 道具設定）
-│   ├── player.js       # 玩家：移動、跳躍、蹬牆、形態、受傷
-│   ├── enemies.js      # 敵人：蘑菇怪、烏龜、龜殼、冰凍狀態
-│   ├── projectile.js   # 投射物：火球、冰球、彈跳、生命；花朵、長大菇
-│   ├── game.js         # 主迴圈、狀態機、主選單/商店 UI、HUD、碰撞整合
-│   ├── render.js       # 繪製模組：世界、HUD、選單、過場（Object.assign(GAME, …)）
-│   └── shop.js         # 商店模組：購買／裝備邏輯與畫面（Object.assign(GAME, …)）
-└── assets/
-    ├── 角色/           # 瑪利歐、栗寶、烏龜（含 spritesheet）
-    ├── 地塊/           # 地面、磚塊、問號塊、已用過、水管、tileset
-    ├── 背景/           # 天空、山、雲、灌木、平鋪背景
-    ├── 道具/           # 金幣四格、蘑菇、花朵、星星、items_spritesheet
-    ├── UI/             # 按鈕、金幣/愛心圖示、ui_spritesheet
-    └── 音效/           # bgm_main、finale、jump、coin、stomp、powerup、gameover、bump、hurt、walljump、shell、shoot、fly、slide、hit（wav）
-```
+主程式位於 main.c，其餘 C 模組放在 c/。瀏覽器介面位於 js/。修改 C 後請執行 build.ps1 重新建置。
 
-> `render.js` 與 `shop.js` 用 `Object.assign(GAME, { … })` 擴充 `game.js` 定義的 `GAME` 物件，
-> `index.html` 的載入順序必須是 **game.js → render.js → shop.js**（方法在執行期才呼叫，順序正確即安全）。
-
-## 關卡地圖圖例（level.js 的 LEVEL_MAP）
+## 關卡地圖圖例（c/adventure.c 與 c/challenge.c）
 
 | 字元 | 意義 |
 | --- | --- |

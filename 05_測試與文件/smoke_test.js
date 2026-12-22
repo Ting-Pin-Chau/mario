@@ -7,7 +7,7 @@
 //   2. 關卡資料結構（出生點／旗幟／合法字元／items 對位／水管欄位）
 //   3. 音效引用（SOUND.play('x') 的 x 必須在 sound.js 註冊且檔案存在）
 //   4. 素材引用（assets.js 的每個路徑檔案必須存在）
-//   5. 商店價格（shop.js 引用的 CONFIG.SHOP.* 必須存在）
+//   5. 商店價格（game.js 引用的 CONFIG.SHOP.* 必須存在）
 // 全部通過 → 結束代碼 0；任何一項失敗 → 列出失敗原因並回 1
 // ============================================================
 const fs = require('fs');
@@ -36,13 +36,15 @@ for (const f of jsFiles) {
 }
 
 // ---------- 2. 載入無 DOM 依賴的模組（config／level／sound／assets） ----------
-const sandbox = { console };
+const sandbox = { console, atob, TextDecoder };
 vm.createContext(sandbox);
 function loadIntoSandbox(file) {
   const src = fs.readFileSync(path.join(JS_DIR, file), 'utf8');
   vm.runInContext(src, sandbox, { filename: file });
 }
 loadIntoSandbox('config.js');
+loadIntoSandbox('binary.js');
+loadIntoSandbox('bridge.js');
 loadIntoSandbox('level.js');
 loadIntoSandbox('sound.js');
 loadIntoSandbox('assets.js');
@@ -151,15 +153,15 @@ for (const [key, rel] of Object.entries(ASSETS.paths)) {
 if (!missing) ok(`素材引用：${Object.keys(ASSETS.paths).length} 個檔案全部存在`);
 
 // ---------- 5. 商店價格 ----------
-const shopSrc = fs.readFileSync(path.join(JS_DIR, 'shop.js'), 'utf8');
+const shopSrc = fs.readFileSync(path.join(JS_DIR, 'game.js'), 'utf8');
 const priceRe = /CONFIG\.SHOP\.([A-Z_]+)/g;
 let pm;
 const referenced = new Set();
 while ((pm = priceRe.exec(shopSrc)) !== null) referenced.add(pm[1]);
 for (const key of referenced) {
-  if (typeof CONFIG.SHOP[key] !== 'number') fail(`shop.js 引用的 CONFIG.SHOP.${key} 不存在`);
+  if (typeof CONFIG.SHOP[key] !== 'number') fail(`game.js 引用的 CONFIG.SHOP.${key} 不存在`);
 }
-if (referenced.size) ok(`商店價格：shop.js 引用的 ${referenced.size} 個價格全部存在`);
+if (referenced.size) ok(`商店價格：game.js 引用的 ${referenced.size} 個價格全部存在`);
 
 // ---------- 結果 ----------
 console.log(`\n=== 煙霧測試結果 ===`);

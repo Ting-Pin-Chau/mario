@@ -18,40 +18,14 @@ class Projectile {
   }
 
   update(dt) {
-    this.life -= dt;
-    if (this.life <= 0) { this.dead = true; return; }
-
-    this.vy += CONFIG.GRAVITY * 0.9 * this.gravityScale * dt;
-    if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
-
-    // 水平移動：撞牆或撞到側面地塊 → 消失
-    this.x += this.vx * dt;
-    if (LEVEL.solidsOverlap(this.x, this.y, this.w, this.h).length > 0) {
-      this.dead = true;
-      return;
-    }
-
-    // 垂直移動
-    this.y += this.vy * dt;
-    const hits = LEVEL.solidsOverlap(this.x, this.y, this.w, this.h);
-    if (hits.length > 0) {
-      if (this.vy > 0) {
-        // 落地：還有彈跳次數就彈起，用完就消失
-        const row = Math.max(...hits.map(h => h.row));
-        this.y = row * CONFIG.TILE - this.h - 0.01;
-        if (this.bounces < this.maxBounces) {
-          this.bounces++;
-          this.vy = -CONFIG.PROJECTILE.BOUNCE_VY;
-        } else {
-          this.dead = true;
-        }
-      } else {
-        this.dead = true; // 撞到天花板
-      }
-    }
-
-    // 掉出地圖 → 消失
-    if (this.y > LEVEL.height * CONFIG.TILE + 60) this.dead = true;
+    Core.load(this);
+    Core.body[6]=this.life;
+    Core.body[7]=this.bounces;
+    if(Core.api.projectile(dt,this.gravityScale,this.maxBounces,CONFIG.PROJECTILE.BOUNCE_VY,
+                           LEVEL.height*CONFIG.TILE)) this.dead=true;
+    Core.store(this);
+    this.life=Core.body[6];
+    this.bounces=Core.body[7];
   }
 
   draw(ctx, camX) {
@@ -98,7 +72,7 @@ class Flower {
     this.t += dt;
     // 緩慢從塊中冒出
     if (this.y > this.targetY) {
-      this.y = Math.max(this.targetY, this.y - 70 * dt);
+      this.y = Core.api.rise(this.y,this.targetY,70,dt);
     }
   }
 
@@ -197,36 +171,11 @@ class Mushroom {
   }
 
   update(dt) {
-    if (this.emerging) {
-      this.y = Math.max(this.targetY, this.y - 60 * dt);
-      if (this.y <= this.targetY) this.emerging = false;
-      return;
-    }
-    const W = CONFIG.TILE;
-    // 重力
-    this.vy = Math.min(this.vy + CONFIG.GRAVITY * dt, CONFIG.MAX_FALL);
-    // 水平移動：碰牆反向
-    const nx = this.x + this.vx * dt;
-    if (LEVEL.solidsOverlap(nx, this.y, this.w, this.h).length > 0) {
-      this.vx = -this.vx;
-    } else {
-      this.x = nx;
-    }
-    // 垂直移動：落地停住
-    const ny = this.y + this.vy * dt;
-    if (this.vy > 0) {
-      const hits = LEVEL.solidsOverlap(this.x, ny, this.w, this.h);
-      if (hits.length > 0) {
-        this.y = Math.min(...hits.map(h => h.row)) * W - this.h - 0.01;
-        this.vy = 0;
-      } else {
-        this.y = ny;
-      }
-    } else {
-      this.y = ny;
-    }
-    // 掉出關卡底部：移除
-    if (this.y > LEVEL.height * W + 100) this.taken = true;
+    Core.load(this);
+    const state=Core.api.mushroom(dt,this.targetY,this.emerging,LEVEL.height*CONFIG.TILE);
+    Core.store(this);
+    this.emerging=state===1;
+    if(state===2) this.taken=true;
   }
 
   draw(ctx, camX) {

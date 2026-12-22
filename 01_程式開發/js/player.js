@@ -71,10 +71,10 @@ class Player {
   // 嘗試發射火球／冰球（回傳 Projectile 或 null）
   // 飛行帽：技能鍵＝起飛（不發射彈幕，回傳 null）；企鵝：發射冰球
   tryFire() {
-    if (this.power === 'small' || this.power === 'fly') return null;
-    if (this.fireCooldown > 0) return null;
-    this.fireCooldown = CONFIG.PLAYER.FIRE_COOLDOWN;
-    const kind = this.power === 'penguin' ? 'ice' : this.power;
+    const shot=Core.api.shot(Core.item(this.power),this.fireCooldown);
+    if (!shot) return null;
+    this.fireCooldown=CONFIG.PLAYER.FIRE_COOLDOWN;
+    const kind=shot===1?'fire':'ice';
     const x = this.facing > 0 ? this.x + this.w : this.x - 12;
     const y = this.y + this.h * 0.35;
     return new Projectile(x, y, this.facing, kind);
@@ -111,117 +111,8 @@ class Player {
     this.blinkClock = (this.blinkClock + dt) % 3.8;
     const grounded = this.onGround;
     const oldX = this.x;
-    const oldVX = this.vx;
     const P = CONFIG.PLAYER;
-    const level = LEVEL;
-
-    this.coyote = Math.max(0, this.coyote - dt);
-    this.invincible = Math.max(0, this.invincible - dt);
-    this.wallJumpLock = Math.max(0, this.wallJumpLock - dt);
-    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    this.starTimer = Math.max(0, this.starTimer - dt);
-
-    // --- 水平移動 ---
-    const left = input.isDown('left');
-    const right = input.isDown('right');
-    let dir = 0;
-    if (left && !right) dir = -1;
-    if (right && !left) dir = 1;
-
-    if (this.wallJumpLock > 0) {
-      // 蹬牆跳剛出去：維持水平速度，不給玩家轉彎（跳躍感才明顯）
-      dir = 0;
-    }
-
-    // --- 企鵝滑行：在雪地上、按住左／右＋按一次 S → 持續高速滑行 ---
-    if (this.power === 'penguin' && !this.sliding &&
-        this.onGround && dir !== 0 && this.onSnow() && input.consume('down')) {
-      this.sliding = true;
-      this.facing = dir;
-      SOUND.play('slide');
-    }
-
-    if (this.sliding) {
-      // 滑行中：固定高速，按左／右僅轉彎（操控方向）
-      if (dir !== 0) this.facing = dir;
-      this.vx = this.facing * CONFIG.PENGUIN.SLIDE_SPEED;
-    } else {
-      const accel = this.onGround ? P.ACCEL : P.AIR_ACCEL;
-      if (dir !== 0) {
-        this.vx += dir * accel * dt;
-        this.vx = Math.max(-P.SPEED, Math.min(P.SPEED, this.vx));
-        this.facing = dir;
-      } else {
-        // 摩擦力減速
-        const ice = LEVELS[level.currentIndex].ice;
-        const fr = P.FRICTION * dt * (this.onGround ? (ice ? 0.24 : 1) : 0.3);
-        if (Math.abs(this.vx) <= fr) this.vx = 0;
-        else this.vx -= Math.sign(this.vx) * fr;
-      }
-    }
-
-    // 反向加速恰好停在零的那一幀保持側身，不插入正面待機圖。
-    this.pivot = dir * oldVX < 0 && Math.abs(this.vx) < 0.001;
-
-    // --- 貼牆偵測（身體上、中、下三個點）---
-    this.wallDir = 0;
-    if (!this.onGround) {
-      const probeY = [this.y + 6, this.y + this.h / 2, this.y + this.h - 6];
-      for (const py of probeY) {
-        const row = Math.floor(py / CONFIG.TILE);
-        if (dir === -1 && level.isSolid(Math.floor((this.x - 2) / CONFIG.TILE), row)) { this.wallDir = -1; break; }
-        if (dir === 1 && level.isSolid(Math.floor((this.x + this.w + 2) / CONFIG.TILE), row)) { this.wallDir = 1; break; }
-      }
-    }
-
-    // --- 蹬牆緩降：空中、朝牆按、正在下落 → 限制下落速度 ---
-    this.wallSliding =
-      !this.onGround && this.wallDir !== 0 &&
-      dir === this.wallDir && this.vy > 0;
-
-    // --- 跳躍判定（含土狼時間、跳躍緩衝、蹬牆跳）---
-    // 注意：緩衝只在「真的能跳」時才消耗，否則落地前按跳會失效
-    // 按住跳躍鍵可連續跳：「剛按下」或「仍按著」都能觸發，落地瞬間會自動再跳
-    const jumpHeld = input.isDown('jump');
-    const wantsWallJump = !this.onGround && this.wallDir !== 0 &&
-                          this.vy > 0 && this.wallDir === dir;
-    if (this.onGround || this.coyote > 0 || wantsWallJump) {
-      if (input.consumeJump() || jumpHeld) {
-        this.sliding = false; // 企鵝：按 W 跳躍 → 結束滑行
-        if (wantsWallJump) {
-          // 蹬牆跳：往反方向彈出
-          this.vy = -P.WALL_JUMP_Y;
-          this.vx = -this.wallDir * P.WALL_JUMP_X;
-          this.wallJumpLock = P.WALL_JUMP_LOCK;
-          this.facing = -this.wallDir;
-          this.wallDir = 0;
-        } else {
-          // 一般跳躍
-          this.vy = -P.JUMP_VELOCITY;
-          this.coyote = 0;
-        }
-        SOUND.play(wantsWallJump ? 'walljump' : 'jump');
-      }
-    }
-
-    // 放開跳躍鍵提前放開 → 縮短跳躍高度（手把感；按住則維持完整跳躍並連續跳）
-    if (!this.flyBoostUsed && !input.isDown('jump') && this.vy < -200) {
-      this.vy = -200;
-    }
-
-    // --- 重力與快速落下 ---
-    const fast = input.isDown('down') && !this.onGround && this.vy >= 0;
-    this.vy += CONFIG.GRAVITY * (fast ? 2 : 1) * dt;
-    let maxFall = fast ? CONFIG.FAST_FALL : CONFIG.MAX_FALL;
-    if (this.wallSliding) maxFall = P.WALL_SLIDE_MAX; // 蹬牆時緩慢下降
-    // 飛行帽：上升助推用過且已離地 → 滑翔緩降（限制下落速度）
-    if (this.power === 'fly' && this.flyBoostUsed && !this.onGround) {
-      maxFall = Math.min(maxFall, CONFIG.FLY.GLIDE_FALL_MAX);
-    }
-    if (this.vy > maxFall) this.vy = maxFall;
-
-    // --- 移動與碰撞（先 X 後 Y）---
-    this.onGround = false;
+    Core.move(this, input, dt);
     this.moveX(this.vx * dt);
     const impact = this.vy;
     this.moveY(this.vy * dt);
@@ -236,49 +127,20 @@ class Player {
   }
 
   moveX(dx) {
-    if (dx === 0) return;
-    this.x = Math.max(0, Math.min(LEVEL.width * CONFIG.TILE - this.w, this.x + dx));
-    let hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
-    if (hits.length === 0) return;
-
-    // 企鵝滑行：側面撞磚塊 → 撞碎磚塊並持續滑行；撞其他牆 → 結束滑行
-    if (this.sliding) {
-      const bricks = hits.filter(h => LEVEL.tileAt(h.col, h.row).type === 'brick');
-      if (bricks.length > 0) {
-        for (const h of bricks) GAME.onBrickBump(h.col, h.row, true);
-        hits = hits.filter(h => LEVEL.isSolid(h.col, h.row));
-        if (hits.length === 0) return; // 磚塊全碎：繼續滑行
-      }
-      this.sliding = false;
-    }
-
-    if (dx > 0) {
-      const col = Math.min(...hits.map(h => h.col));
-      this.x = col * CONFIG.TILE - this.w - 0.01;
-    } else {
-      const col = Math.max(...hits.map(h => h.col));
-      this.x = (col + 1) * CONFIG.TILE + 0.01;
-    }
-    this.vx = 0;
+    Core.load(this);
+    if(Core.api.horizontal(dx,LEVEL.width*CONFIG.TILE,this.sliding)) this.sliding=false;
+    Core.store(this);
   }
 
   moveY(dy) {
-    if (dy === 0) return;
-    this.y += dy;
-    const hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
-    if (hits.length > 0) {
-      if (dy > 0) {
-        // 落地
-        const row = Math.min(...hits.map(h => h.row));
-        this.y = row * CONFIG.TILE - this.h - 0.01;
-        this.vy = 0;
-        this.onGround = true;
-        this.flyBoostUsed = false; // 飛行帽：落地重置上升助推
+    Core.load(this);
+    const row=Core.api.vertical(dy);
+    Core.store(this);
+    if(row>=0) {
+      if(dy>0) {
+        this.onGround=true;
+        this.flyBoostUsed=false;
       } else {
-        // 頭頂到地塊：頂特殊塊（問號塊→金幣、火焰花塊／冰凍花塊→花朵）
-        const row = Math.max(...hits.map(h => h.row));
-        this.y = (row + 1) * CONFIG.TILE + 0.01;
-        this.vy = 0;
         const col = Math.floor((this.x + this.w / 2) / CONFIG.TILE);
         const base = LEVEL.bumpBlock(col, row);
         if (base) SOUND.play('bump'); // 頭頂撞到特殊塊：悶響

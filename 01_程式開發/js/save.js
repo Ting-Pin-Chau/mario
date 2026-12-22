@@ -89,16 +89,16 @@ const SAVE = {
   },
 
   unlockLevel(levelNumber) {
-    if (levelNumber === this.data.unlocked && levelNumber < LEVELS.length) this.data.unlocked++;
+    this.data.unlocked=Core.api.unlockNext(levelNumber,LEVELS.length,this.data.unlocked);
     if (levelNumber === LEVELS.length) this.data.finished = true;
     this.save();
   },
 
   // 購買與裝備一次寫入，避免中途只扣款。
   buy(kind, price) {
-    if (this.data.owned[kind] !== false || !Number.isSafeInteger(price) ||
-        price <= 0 || this.data.coins < price) return false;
-    this.data.coins -= price;
+    const balance=Core.api.purchase(this.data.owned[kind]===false,this.data.coins,typeof price==='number'?price:NaN);
+    if(balance<0) return false;
+    this.data.coins=balance;
     this.data.owned[kind] = true;
     this.data.equipped = kind;
     this.save();

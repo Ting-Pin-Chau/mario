@@ -19,6 +19,16 @@ class Enemy {
   }
 
   // 冰凍敵人：停止移動、進入冰凍狀態
+  waiting(dt) {
+    switch(Core.api.enemyState(this.frozen,this.frozenTimer,this.squishTimer,dt)) {
+      case 1: this.frozenTimer-=dt; return true;
+      case 2: this.thaw(); return true;
+      case 3: this.squishTimer-=dt; return true;
+      case 4: this.squishTimer-=dt; this.alive=false; return true;
+      default: return false;
+    }
+  }
+
   freeze() {
     if (this.frozen) return false; // 已經冰凍了
     this.thawSpeed = this.vx;
@@ -46,63 +56,7 @@ class Enemy {
   walkStep(dt) {
     const oldX = this.x;
     const wasGrounded = this.onGround;
-    this.vy += CONFIG.GRAVITY * dt;
-    if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
-
-    // 水平移動（撞牆轉向）
-    this.x += this.vx * dt;
-    let hits = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
-    if (hits.length > 0) {
-      if (this.vx > 0) {
-        const col = Math.min(...hits.map(h => h.col));
-        this.x = col * CONFIG.TILE - this.w - 0.01;
-      } else {
-        const col = Math.max(...hits.map(h => h.col));
-        this.x = (col + 1) * CONFIG.TILE + 0.01;
-      }
-      this.vx = -this.vx;
-    }
-
-    // 垂直移動
-    const impact = this.vy;
-    this.y += this.vy * dt;
-    let grounded = false;
-    hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
-    if (hits.length > 0) {
-      if (this.vy > 0) {
-        const row = Math.max(...hits.map(h => h.row));
-        this.y = row * CONFIG.TILE - this.h - 0.01;
-        this.vy = 0;
-        grounded = true;
-      } else {
-        const row = Math.min(...hits.map(h => h.row));
-        this.y = (row + 1) * CONFIG.TILE + 0.01;
-        this.vy = 0;
-      }
-    }
-
-    // 邊緣轉向：前方沒有地塊就轉彎（避免掉出平臺）
-    this.onGround = grounded;
-    this.turnAhead = 0;
-    if (grounded) {
-      const aheadX = this.vx > 0 ? this.x + this.w + 2 : this.x - 2;
-      const col = Math.floor(aheadX / CONFIG.TILE);
-      const row = Math.floor((this.y + this.h + 4) / CONFIG.TILE);
-      if (!LEVEL.isSolid(col, row)) this.vx = -this.vx;
-      else {
-        // 只預告轉身姿勢。真正反向仍取決於原本的碰牆與邊緣判定。
-        const dir = Math.sign(this.vx);
-        const bodyRow = Math.floor((this.y + this.h/2)/CONFIG.TILE);
-        for (let offset=1; offset<=7; offset++) {
-          const next = Math.floor((aheadX + dir*offset)/CONFIG.TILE);
-          if (!LEVEL.isSolid(next,row) || LEVEL.isSolid(next,bodyRow)) {
-            this.turnAhead = (8-offset)/8;
-            break;
-          }
-        }
-      }
-    }
-
+    const impact = Core.walk(this,dt);
     Motion.advance(this,dt,oldX,wasGrounded,impact,false);
 
     // 掉出地圖底部 → 移除
@@ -147,16 +101,7 @@ class Goomba extends Enemy {
   }
 
   update(dt) {
-    if (this.frozen) {
-      this.frozenTimer -= dt;
-      if (this.frozenTimer <= 0) this.thaw();
-      return;
-    }
-    if (this.squishTimer > 0) {
-      this.squishTimer -= dt;
-      if (this.squishTimer <= 0) this.alive = false;
-      return;
-    }
+    if(this.waiting(dt)) return;
     this.walkStep(dt);
   }
 
@@ -221,100 +166,32 @@ class Koopa extends Enemy {
   }
 
   update(dt) {
-    if (this.frozen) {
-      this.frozenTimer -= dt;
-      if (this.frozenTimer <= 0) this.thaw();
+    if(this.waiting(dt)) return;
+    if (this.state==='shell' || this.state==='shellMove') {
+      const moving=this.state==='shellMove';
+      if(moving) this.spin=(this.spin+this.vx*dt/12)%(2*Math.PI);
+      Core.load(this);
+      const flags=Core.api.shell(dt,moving,LEVEL.height*CONFIG.TILE);
+      Core.store(this);
+      if(flags&1) SOUND.play('shell');
+      if(flags&2) this.alive=false;
       return;
     }
-    if (this.squishTimer > 0) {
-      // 被龜殼撞飛：短時間後消失
-      this.squishTimer -= dt;
-      if (this.squishTimer <= 0) this.alive = false;
-      return;
-    }
-    if (this.state === 'shell') {
-      // 靜止的殼：不動，但被碰到會踢出去（邏輯在 game.js）
-      this.vy += CONFIG.GRAVITY * dt;
-      this.y += this.vy * dt;
-      const hits = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
-      if (hits.length > 0 && this.vy > 0) {
-        const row = Math.max(...hits.map(h => h.row));
-        this.y = row * CONFIG.TILE - this.h - 0.01;
-        this.vy = 0;
-      }
-      if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
-      return;
-    }
-
-    if (this.state === 'shellMove') {
-      // 踢出的殼：水平高速移動、撞牆反彈
-      this.spin = (this.spin + this.vx*dt/12) % (2*Math.PI);
-      this.vy += CONFIG.GRAVITY * dt;
-      if (this.vy > CONFIG.MAX_FALL) this.vy = CONFIG.MAX_FALL;
-
-      this.x += this.vx * dt;
-      const hitsX = LEVEL.solidsOverlap(this.x, this.y + 4, this.w, this.h - 8);
-      if (hitsX.length > 0) {
-        if (this.vx > 0) {
-          const col = Math.min(...hitsX.map(h => h.col));
-          this.x = col * CONFIG.TILE - this.w - 0.01;
-        } else {
-          const col = Math.max(...hitsX.map(h => h.col));
-          this.x = (col + 1) * CONFIG.TILE + 0.01;
-        }
-        this.vx = -this.vx; // 撞牆反彈
-        SOUND.play('shell'); // 龜殼撞牆：清脆撞擊聲
-      }
-
-      this.y += this.vy * dt;
-      const hitsY = LEVEL.solidsOverlap(this.x + 2, this.y, this.w - 4, this.h);
-      if (hitsY.length > 0) {
-        if (this.vy > 0) {
-          const row = Math.max(...hitsY.map(h => h.row));
-          this.y = row * CONFIG.TILE - this.h - 0.01;
-          this.vy = 0;
-        } else {
-          const row = Math.min(...hitsY.map(h => h.row));
-          this.y = (row + 1) * CONFIG.TILE + 0.01;
-          this.vy = 0;
-        }
-      }
-
-      if (this.y > LEVEL.height * CONFIG.TILE + 100) this.alive = false;
-      return;
-    }
-
-    // walk：正常行走
     this.walkStep(dt);
   }
 
   stomped() {
-    if (this.frozen) {
-      return this.shatter(); // 踩碎冰凍的烏龜
+    const state=['walk','shell','shellMove'].indexOf(this.state);
+    switch(Core.api.stomp(this.frozen,state)) {
+      case 1: return this.shatter();
+      case 2: this.state='shell'; this.vx=0; this.h=26; this.y+=14; break;
+      case 3: this.kickShell(GAME.player.x<this.x?1:-1); break;
+      case 4: this.state='shell'; this.vx=0; break;
+      default: return 0;
     }
-    if (this.state === 'walk') {
-      // 第一次被踩：變成靜止龜殼
-      this.state = 'shell';
-      this.vx = 0;
-      this.h = 26; // 殼比較扁
-      this.y += 14;
-      return CONFIG.ENEMY.STOMP_SCORE;
-    }
-    if (this.state === 'shell') {
-      // 踩靜止的殼：直接踢出去（往玩家相反方向）
-      this.kickShell(GAME.player.x < this.x ? 1 : -1);
-      return CONFIG.ENEMY.STOMP_SCORE;
-    }
-    if (this.state === 'shellMove') {
-      // 踩移動中的殼：讓它停下來
-      this.state = 'shell';
-      this.vx = 0;
-      return CONFIG.ENEMY.STOMP_SCORE;
-    }
-    return 0;
+    return CONFIG.ENEMY.STOMP_SCORE;
   }
 
-  // 踢龜殼：dir 為水平方向（1 右、-1 左）
   kickShell(dir) {
     this.state = 'shellMove';
     this.vx = dir * CONFIG.ENEMY.SHELL_SPEED;
@@ -343,8 +220,7 @@ class Koopa extends Enemy {
   }
 
   overlaps(o) {
-    return this.x < o.x + o.w && this.x + this.w > o.x &&
-           this.y < o.y + o.h && this.y + this.h > o.y;
+    return !!Core.api.overlap(this.x,this.y,this.w,this.h,o.x,o.y,o.w,o.h);
   }
 
   isHarmful() {

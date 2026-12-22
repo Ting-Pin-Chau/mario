@@ -5,41 +5,22 @@ const Motion = {
   launch: 0.075,
 
   advance(actor, dt, oldX, grounded, impact, hero) {
-    actor.turnTime = Math.max(0, (actor.turnTime || 0) - dt);
-    const sign = Math.sign(actor.vx) || actor.facing || actor.heading;
-    if (sign && actor.heading && sign !== actor.heading) actor.turnTime = this.turning;
-    actor.heading = sign;
-    actor.landTime = Math.max(0, actor.landTime - dt);
-    actor.approach = 0;
-    actor.phaseDelta = 0;
-    if (actor.onGround) {
-      actor.takeoff = 0;
-      if (!grounded && impact > (hero ? 130 : 95)) {
-        actor.landTime = this.landing;
-        actor.impact = Math.min(1, impact / (hero ? 660 : 420));
-      }
-      actor.phaseDelta = Math.abs(actor.x-oldX) / (hero ? 48 : 36);
-      actor.walkPhase = (actor.walkPhase + actor.phaseDelta) % 1;
-    } else {
-      actor.landTime = 0;
-      actor.takeoff = grounded && impact < 0 ? this.launch-dt : Math.max(0,(actor.takeoff || 0)-dt);
-      if (actor.vy > 0) actor.approach = this.approach(actor);
-    }
+    const m=Core.motion;
+    m[0]=actor.turnTime||0; m[1]=actor.heading||0; m[2]=actor.landTime;
+    m[3]=actor.impact; m[4]=actor.walkPhase; m[5]=actor.takeoff||0;
+    Core.api.animate(dt,actor.x-oldX,grounded,actor.onGround,impact,hero,actor.vx,
+                     actor.facing||0,this.landing,this.turning,this.launch);
+    actor.turnTime=m[0];
+    if(m[1]) actor.heading=m[1];
+    actor.landTime=m[2];
+    actor.approach=0; actor.phaseDelta=0; actor.takeoff=m[5];
+    if(!Number.isNaN(m[3])) actor.impact=m[3];
+    actor.walkPhase=m[4]; actor.phaseDelta=m[6];
+    actor.approach=!actor.onGround && actor.vy>0 ? this.approach(actor) : 0;
   },
 
-  // 只看下降路徑上約 0.1 秒內的實心地形，飛越缺口不提前伸腳。
   approach(actor) {
-    const w = CONFIG.TILE;
-    const bottom = actor.y + actor.h;
-    const reach = actor.vy * 0.1 + CONFIG.GRAVITY * 0.005;
-    for (let row=Math.ceil(bottom/w); row*w<=bottom+reach; row++) {
-      const d = row*w-bottom;
-      const t = 2*d / (actor.vy + Math.sqrt(actor.vy*actor.vy + 2*CONFIG.GRAVITY*d));
-      const x = actor.x + actor.vx*t;
-      const left = Math.floor((x+2)/w), right = Math.floor((x+actor.w-2)/w);
-      if (LEVEL.isSolid(left,row) || LEVEL.isSolid(right,row)) return Math.max(0,1-t*10);
-    }
-    return 0;
+    return Core.api.approach(actor.x,actor.y,actor.w,actor.h,actor.vx,actor.vy);
   },
 
   // 相鄰物理步之間取樣。將連續動作量化，讓同造型可以共用繪圖快取。

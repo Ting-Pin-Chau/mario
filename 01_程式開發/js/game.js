@@ -434,20 +434,9 @@ const GAME = {
         document.addEventListener('pointerdown', startBGM);
         document.addEventListener('keydown', startBGM);
 
-        let last = performance.now();
-        this.render();
-        let acc = 0;
-        const STEP = 1 / 60;
-        const frame = (now) => {
-          acc += Math.max(0, Math.min((now - last) / 1000, 0.1));
-          last = now;
-          // 避免時間戳的浮點誤差造成同一幀漏跑、下一幀補跑兩次。
-          while (acc + 1e-8 >= STEP) {
-            if (this.state === 'playing') this.snapshotMotion();
-            this.update(STEP);
-            acc = Math.max(0, acc - STEP);
-          }
-          if (this.needsFrame()) this.render(this.state === 'playing' ? acc / STEP : 1);
+        Core.api.start(performance.now());
+        const frame = now => {
+          Core.api.frame(now);
           this.drawPause = false;
           requestAnimationFrame(frame);
         };
@@ -480,7 +469,7 @@ const GAME = {
     this.terrain = null;
     this.bumpAnims = [];
     this.popItems = [];
-    this.bonusTime = SAVE.data.equipped === 'clock' ? 30 : 0;
+    this.bonusTime = Core.api.bonusTime(Core.item(SAVE.data.equipped));
     this.time = CONFIG.LEVEL_TIME + this.bonusTime;
     this.floatTexts = [];
     this.debris = [];
@@ -536,65 +525,38 @@ const GAME = {
     Input.update(dt);
     this.handleVolumeKeys();
     if (Input.consume('mute')) SOUND.toggleMute();
-    if (this.state === 'paused') {
-      if (Input.consume('menu')) this.enterMenu();
-      else if (Input.consume('pause')) {
-        this.state = this.beforePause;
-        this.snapshotMotion();
-        Input.buffer = {};
-        SOUND.resumeMusic();
-      }
-      // 暫停中：不更新遊戲邏輯，僅續行震動計時與提示訊息；提示顯示期間保持重繪
-      this.updateShake(dt);
-      if (this.menuMsgTimer > 0) {
-        this.menuMsgTimer -= dt;
-        this.drawPause = true;
-      }
-      return;
-    }
-    if (Input.consume('pause') && ['playing', 'transitioning', 'clear'].includes(this.state)) {
-      this.pause();
-      return;
-    }
+    Core.api.update(Core.states.indexOf(this.state),dt,this.time,this.clearDelay,
+                    this.currentLevel+1<LEVELS.length);
+  },
 
-    if (this.state === 'menu') {
-      this.updateMenu(dt);
-      return;
-    }
+  resumeGame() {
+    this.state=this.beforePause;
+    this.snapshotMotion();
+    Input.buffer={};
+    SOUND.resumeMusic();
+  },
 
-    if (this.state === 'shop') {
-      this.updateShop(dt);
-      return;
+  pausedEffects(dt) {
+    this.updateShake(dt);
+    if(this.menuMsgTimer>0) {
+      this.menuMsgTimer-=dt;
+      this.drawPause=true;
     }
+  },
 
-    if (this.state === 'gameover' || this.state === 'clear') {
-      if (Input.consume('menu')) { this.enterMenu(); return; }
-      if (this.state === 'clear') {
-        this.clearDelay -= dt;
-        if (Input.confirm() || (this.clearDelay <= 0 && this.currentLevel + 1 < LEVELS.length)) this.advance();
-      } else if (Input.confirm()) this.startLevel(this.currentLevel);
-      return;
-    }
-
-    // ESC → 回主選單（金幣已即時存檔，不會遺失）
-    if (Input.consume('menu')) {
-      this.enterMenu();
-      return;
-    }
-
-    // 水管傳送動畫中：不更新遊戲邏輯
-    if (this.state === 'transitioning') {
+  pipeStep(dt) {
       this.transitionTimer -= dt;
-      if (this.transitionPhase === 'fadeout' && this.transitionTimer <= 0) {
+      const phase = Core.api.transition(this.transitionPhase==='fadeout',this.transitionTimer);
+      if (phase===1) {
         const target = this.transitionTarget;
         if (target.targetLevel !== undefined) {
           this.startLevel(target.targetLevel);
           this.state = 'transitioning';
         } else {
           const p = this.player;
-          p.x = (target.col + 1) * CONFIG.TILE - p.w / 2;
-          p.y = target.row * CONFIG.TILE - p.h - 0.01;
-          p.vx = p.vy = 0;
+          Core.load(p);
+          Core.api.arrive(target.col,target.row);
+          Core.store(p);
           p.sliding = false;
           p.onGround = true;
           p.turnTime = p.landTime = p.phaseDelta = p.approach = 0;
@@ -603,22 +565,15 @@ const GAME = {
         }
         this.transitionPhase = 'fadein';
         this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
-      } else if (this.transitionPhase === 'fadein' && this.transitionTimer <= 0) {
+      } else if (phase===2) {
         // 淡入完成 →恢復遊戲
         this.transitionPhase = 'none';
         this.transitionTarget = null;
         this.state = 'playing';
       }
-      return;
-    }
+  },
 
-    // 倒數計時
-    this.time -= dt;
-    if (this.time <= 0) {
-      this.time = 0;
-      this.loseLife();
-      return;
-    }
+  prepareWorld(dt) {
     this.pipeCooldown = Math.max(0, this.pipeCooldown - dt);
 
     // 共用遊戲時鐘，暫停時雲、風車與窗火保持在當前畫面。
@@ -629,30 +584,25 @@ const GAME = {
     // 向上入口和跳躍共用按鍵，站在入口時優先處理傳送。
     if (this.standingPipe()?.dir === 'up') {
       this.checkPipe();
-      if (this.state === 'transitioning') return;
+      if (this.state === 'transitioning') return true;
     }
-    this.player.update(dt, Input);
+    return false;
+  },
 
-    // 掉出地圖底部 → 死亡
-    if (this.player.y > LEVEL.height * CONFIG.TILE + 60) {
-      this.player.invincible = 0;
-      this.loseLife();
-      return;
-    }
-
-    // J 鍵＝技能（火球、冰球、飛行助推）
-    if (Input.consumeFire()) {
-      if (this.player.power === 'fly') {
+  useSkill() {
+      const skill=Core.api.skill(this.player.power==='fly',this.projectiles.length,CONFIG.PROJECTILE.MAX_ACTIVE);
+      if (skill===1) {
         this.player.flyTakeoff();
-      } else if (this.projectiles.length < CONFIG.PROJECTILE.MAX_ACTIVE) {
+      } else if (skill===2) {
         const p = this.player.tryFire();
         if (p) {
           this.projectiles.push(p);
           SOUND.play('shoot');
         }
       }
-    }
+  },
 
+  updateObjects(dt) {
     this.updateProjectiles(dt);
     this.updateFlowers(dt);
     this.updateMushrooms(dt);
@@ -670,11 +620,9 @@ const GAME = {
       }
     }
 
-    this.playerEnemyCollision();
-    if (this.state !== 'playing') return;
-    this.coinCollision();
-    this.flagCollision();
-    if (this.state === 'playing') this.checkPipe();
+  },
+
+  effects(dt) {
     this.updateCamera();
     this.updateShake(dt);
     this.updateFloatTexts(dt);
@@ -689,21 +637,22 @@ const GAME = {
       p.update(dt);
       if (p.dead) continue;
       for (const e of this.enemies) {
-        if (!e.alive || e.squishTimer > 0 || e.frozen) continue;
+        const hit=Core.api.projectileHit(e.alive,e.squishTimer,e.frozen,p.kind==='ice');
+        if (!hit) continue;
         if (this.overlaps(p, e)) {
           SOUND.play('hit'); // 投射物命中音效
-          if (p.kind === 'ice') {
+          if (hit===1) {
             // 冰球：冰凍敵人（不殺死）
             e.freeze();
             p.dead = true;
-            this.score += CONFIG.ENEMY.FREEZE_SCORE;
+            Core.api.award(this.score,5);
             this.addFloatText('冰凍!' + CONFIG.ENEMY.FREEZE_SCORE, e.x, e.y);
           } else {
             // 火球：壓扁敵人並計分
             e.squishTimer = 0.5;
             e.h = 14;
             p.dead = true;
-            this.score += CONFIG.ENEMY.PROJECTILE_KILL_SCORE;
+            Core.api.award(this.score,6);
             this.addFloatText('+' + CONFIG.ENEMY.PROJECTILE_KILL_SCORE, e.x, e.y);
           }
           break;
@@ -719,15 +668,15 @@ const GAME = {
       if (f.taken) continue;
       if (this.overlaps(this.player, f)) {
         f.taken = true;
-        if (f.kind === 'penguin' || f.kind === 'fly' || f.kind === 'star') {
+        if (Core.api.pickup(Core.item(f.kind),0)===3) {
           // 特殊道具（企鵝／飛行帽／星星）：企鵝／飛行帽＝變身＋變大；星星＝獨立計時
           this.player.getSpecial(f.kind);
-          this.score += CONFIG.FLOWER.SCORE;
+          Core.api.award(this.score,3);
           const label = f.kind === 'penguin' ? '企鵝!' : f.kind === 'fly' ? '飛行帽!' : '無敵星星!';
           this.addFloatText(label + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
         } else {
           this.player.getFlower(f.kind);
-          this.score += CONFIG.FLOWER.SCORE;
+          Core.api.award(this.score,3);
           this.addFloatText((f.kind === 'fire' ? '火焰花! ' : '冰凍花! ') + '+' + CONFIG.FLOWER.SCORE, f.x, f.y);
         }
         SOUND.play('powerup');
@@ -745,8 +694,8 @@ const GAME = {
       if (this.overlaps(p, m)) {
         m.taken = true;
         SOUND.play('powerup');
-        this.score += CONFIG.ITEM.MUSHROOM_SCORE;
-        if (p.form === 'small') {
+        Core.api.award(this.score,4);
+        if (Core.api.pickup(Core.item('mushroom'),p.form==='small')===1) {
           p.grow();
           this.addFloatText('變大了! +' + CONFIG.ITEM.MUSHROOM_SCORE, m.x, m.y - 12);
         } else {
@@ -764,41 +713,42 @@ const GAME = {
       if (!e.alive || e.squishTimer > 0) continue;
       if (!this.overlaps(p, e)) continue;
 
-      const stomping = p.vy > 0 && (p.y + p.h) < e.y + e.h * 0.6;
+      const hit=Core.api.contact(p.vy,p.y+p.h,e.y,e.h,p.starTimer,p.sliding,
+        p.power==='fly',e.frozen,e instanceof Koopa && e.state==='shell');
 
       // 無敵星星：任何接觸直接撞飛（獨立於形態）
-      if (p.starTimer > 0) {
-        this.killByPower(e, CONFIG.STAR.KILL_SCORE, '星星撞飛!');
+      if (hit===1) {
+        this.killByPower(e, 7, CONFIG.STAR.KILL_SCORE, '星星撞飛!');
         continue;
       }
 
       // 企鵝滑行中：接觸直接撞飛
-      if (p.sliding) {
-        this.killByPower(e, CONFIG.PENGUIN.SLIDE_KILL_SCORE, '滑行撞飛!');
+      if (hit===2) {
+        this.killByPower(e, 8, CONFIG.PENGUIN.SLIDE_KILL_SCORE, '滑行撞飛!');
         continue;
       }
 
       // 飛行帽：上升中身體接觸直接撞飛（滑翔踩、側面接觸仍走一般規則）
-      if (p.power === 'fly' && p.vy < 0) {
-        this.killByPower(e, CONFIG.FLY.KILL_SCORE, '飛行撞飛!');
+      if (hit===3) {
+        this.killByPower(e, 9, CONFIG.FLY.FLY_KILL_SCORE, '飛行撞飛!');
         continue;
       }
 
       // 冰凍敵人：踩上去碎冰
-      if (e.frozen && stomping) {
+      if (hit===4) {
         this.score += e.stomped();
         p.vy = -320;
         this.addFloatText('碎!' + CONFIG.ICE.SHATTER_SCORE, e.x, e.y);
         continue;
       }
 
-      if (e instanceof Koopa && e.state === 'shell' && !stomping && !e.frozen) {
+      if (hit===5) {
         e.kickShell(p.x < e.x ? 1 : -1);
         this.addFloatText('踢!', e.x, e.y);
         continue;
       }
 
-      if (stomping) {
+      if (hit===6) {
         this.score += e.stomped();
         p.vy = -320; // 踩敵人後彈起
         SOUND.play('stomp');
@@ -810,10 +760,10 @@ const GAME = {
   },
 
   // 能力撞飛（星星／企鵝滑行／飛行帽上升）：敵人直接消失並計分
-  killByPower(e, score, label) {
+  killByPower(e, reward, score, label) {
     e.alive = false;
     e.squishTimer = 0;
-    this.score += score;
+    Core.api.award(this.score,reward);
     this.addFloatText(label + '+' + score, e.x, e.y);
   },
 
@@ -821,10 +771,12 @@ const GAME = {
   // 受傷／復活時角色閃爍 3 次、無敵 1 秒（由 player.hurt() 設定）
   playerDamaged() {
     const p = this.player;
-    if (!p.hurt()) return false; // 已有無敵保護：這次傷害無效
+    const result=Core.api.damage(p.invincible,p.power!=='small',p.form==='big');
+    if (!result) return false;
+    p.invincible=CONFIG.PLAYER.INVINCIBLE_TIME; // 已有無敵保護：這次傷害無效
     SOUND.play('hurt');
     this.shake(CONFIG.SHAKE.HURT_TIME, CONFIG.SHAKE.HURT_MAG); // 畫面震動：受傷
-    if (p.power !== 'small') {
+    if (result===1) {
       // 失去變身（火焰／冰凍能力），變回大形態
       p.power = 'small';
       p.flyBoostUsed = false;
@@ -832,7 +784,7 @@ const GAME = {
       p.fireCooldown = 0;
       p.grow(); // 保險：確保至少是大形態
       this.addFloatText('失去變身!', p.x, p.y - 16);
-    } else if (p.form === 'big') {
+    } else if (result===2) {
       // 大 → 小
       p.shrink();
       this.addFloatText('縮小了!', p.x, p.y - 16);
@@ -844,19 +796,16 @@ const GAME = {
   },
 
   overlaps(a, b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x &&
-           a.y < b.y + b.h && a.y + a.h > b.y;
+    return !!Core.api.overlap(a.x,a.y,a.w,a.h,b.x,b.y,b.w,b.h);
   },
 
   coinCollision() {
     const p = this.player;
     for (const c of LEVEL.coins) {
       if (c.taken) continue;
-      if (p.x < c.x + c.w && p.x + p.w > c.x &&
-          p.y < c.y + c.h && p.y + p.h > c.y) {
+      if (this.overlaps(p, c)) {
         c.taken = true;
-        this.score += CONFIG.COIN_SCORE;
-        SAVE.addCoins(1); // 金幣即時存檔（跨 session 累積）
+        Core.api.award(this.score,0);
         this.addFloatText('+' + CONFIG.COIN_SCORE, c.x, c.y);
         SOUND.play('coin');
       }
@@ -874,13 +823,14 @@ const GAME = {
     this.bumpAnims.push({ col, row, timer: 0 });
     
     // 塊內藏有長大菇：冒出後在地面行走
-    if (cell.item === 'mushroom') {
+    const reward=Core.api.blockReward(Core.item(cell.item));
+    if (reward===1) {
       this.mushrooms.push(new Mushroom(col * W + (W - 24) / 2, row * W - 24));
       SOUND.play('powerup');
       return;
     }
     // 塊內藏有特殊道具（火焰花等）：花朵型，坐在塊上等玩家吃
-    if (cell.item) {
+    if (reward===2) {
       const size = CONFIG.FLOWER.SIZE;
       this.flowers.push(new Flower(col * W + (W - size) / 2, row * W - size, cell.item));
       SOUND.play('powerup');
@@ -912,7 +862,7 @@ const GAME = {
     if (cell.type !== 'brick') return;
     if (canBreak) {
       cell.type = 'empty'; // 撞碎：移除地塊
-      this.score += CONFIG.BRICK.BREAK_SCORE;
+      Core.api.award(this.score,2);
       this.addFloatText('+' + CONFIG.BRICK.BREAK_SCORE, col * W + W / 2, row * W);
       this.spawnDebris(col, row);
       this.shake(CONFIG.SHAKE.BREAK_TIME, CONFIG.SHAKE.BREAK_MAG); // 畫面震動：撞碎磚塊
@@ -943,10 +893,7 @@ const GAME = {
 
   updateDebris(dt) {
     for (const d of this.debris) {
-      d.life -= dt;
-      d.vy += 900 * dt; // 重力
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
+      Core.particle(d,dt,false);
     }
     this.debris = this.debris.filter(d => d.life > 0);
   },
@@ -965,36 +912,30 @@ const GAME = {
   // 旗桿碰撞：頂部加命 + 過關
   flagCollision() {
     if (!LEVEL.flag) return;
-    const f = LEVEL.flag;
-    const W = CONFIG.TILE;
-    const flagRect = { x: f.col * W + 12, y: (f.row - 7) * W, w: 8, h: 8 * W };
-    if (this.overlaps(this.player, flagRect)) {
-      // 旗桿頂部加命（只給一次）
-      if (!this.flagTopBonusGiven) {
-        const topY = (f.row - 7) * W;
-        const topZone = { x: f.col * W, y: topY, w: W, h: CONFIG.FLAG.TOP_ZONE_TILES * W };
-        if (this.overlaps(this.player, topZone)) {
-          this.lives += CONFIG.FLAG.TOP_LIVES;
-          this.flagTopBonusGiven = true;
-          this.addFloatText('+1 生命!', f.col * W, topY - 20);
-        }
-      }
-      this.state = 'clear';
-      this.score += Math.floor(this.time) * CONFIG.TIME_BONUS;
-      this.clearDelay = 3;
-      Input.buffer = {};
-      SAVE.record(this.score);
-      SAVE.unlockLevel(this.currentLevel + 1); // 過關解鎖下一關
-    }
+    const p=this.player,f=LEVEL.flag;
+    Core.api.checkGoal(p.x,p.y,p.w,p.h,f.col,f.row,CONFIG.TILE,this.flagTopBonusGiven,
+      CONFIG.FLAG.TOP_ZONE_TILES,CONFIG.FLAG.TOP_LIVES,this.score,this.time,CONFIG.TIME_BONUS);
   },
 
-  // 冒險路線的出口可以通往已解鎖的下一關，沙漠出口只供落地。
+  finish(score,extraLives) {
+    if(extraLives) {
+      this.lives+=extraLives;
+      this.flagTopBonusGiven=true;
+      this.addFloatText('+1 生命!',LEVEL.flag.col*CONFIG.TILE,(LEVEL.flag.row-7)*CONFIG.TILE-20);
+    }
+    this.state='clear';
+    this.score=score;
+    this.clearDelay=3;
+    Input.buffer={};
+    SAVE.record(score);
+    SAVE.unlockLevel(this.currentLevel+1);
+  },
+
   pipeDestination(pipe) {
     if (pipe.targetCol !== undefined) return { col: pipe.targetCol, row: pipe.targetRow };
     if (pipe.exit !== undefined) return { col: pipe.exit, row: pipe.row };
-    const targetLevel = pipe.next ? this.currentLevel + 1 : pipe.targetLevel;
-    if (LEVELS[targetLevel] && targetLevel < SAVE.data.unlocked) return { targetLevel };
-    return null;
+    const targetLevel=Core.api.pipeTarget(!!pipe.next,this.currentLevel,pipe.targetLevel??-1,LEVELS.length,SAVE.data.unlocked);
+    return targetLevel<0 ? null : {targetLevel};
   },
 
   pipeDirArrow(dir) {
@@ -1004,10 +945,7 @@ const GAME = {
   standingPipe() {
     const p = this.player;
     if (!p.onGround) return null;
-    const col = Math.floor((p.x + p.w / 2) / CONFIG.TILE);
-    const row = Math.floor((p.y + p.h + 1) / CONFIG.TILE);
-    const pipe = LEVEL.getPipeAt(col, row);
-    return pipe?.row === row ? pipe : null;
+    return LEVEL.pipes.find(pipe=>Core.api.atPipe(p.x,p.y,p.w,p.h,pipe.col,pipe.row)) || null;
   },
 
   checkPipe() {
@@ -1026,7 +964,7 @@ const GAME = {
     if (!Input.consume(dir === 'up' ? 'jump' : dir)) return;
     this.pipeHintPipe = null;
     this.transitionTarget = target;
-    this.pipeCooldown = pipe.targetCol !== undefined ? 0.6 : 0;
+    this.pipeCooldown = Core.api.pipeDelay(pipe.targetCol!==undefined);
     this.state = 'transitioning';
     this.transitionPhase = 'fadeout';
     this.transitionTimer = CONFIG.PIPE.TRANSITION_TIME;
@@ -1073,23 +1011,11 @@ const GAME = {
     }
     if (this.menuMsgTimer > 0) this.menuMsgTimer -= dt;
     const items = this.getMenuItems();
-    if (this.menuCursor >= items.length) this.menuCursor = 0;
-
-    const move = Number(Input.consume('right')) - Number(Input.consume('left'));
-    this.menuCursor = (this.menuCursor + items.length + move) % items.length;
-
-    // 確認（W／↑ 或 空白鍵）
-    if (Input.confirm()) {
-      const item = items[this.menuCursor];
-      if (item.type === 'level') {
-        if (item.locked) {
-          this.setMenuMsg(`先通過第 ${item.index} 關即可解鎖`);
-        } else {
-          this.startLevel(item.index);
-        }
-      } else {
-        this.enterShop();
-      }
+    this.menuCursor=Core.api.cursor(this.menuCursor,items.length,Input.consume('right'),Input.consume('left'),0);
+    switch(Core.api.menuSelection(this.menuCursor,LEVELS.length,SAVE.data.unlocked)) {
+      case 1: this.enterShop(); break;
+      case 2: this.setMenuMsg(`先通過第 ${this.menuCursor} 關即可解鎖`); break;
+      case 3: this.startLevel(this.menuCursor); break;
     }
   },
 
@@ -1140,28 +1066,18 @@ const GAME = {
 
     // 購買確認視窗開著：←→ 選「確定購買／取消」、W／空白鍵 選定、ESC 取消
     if (this.shopConfirm) {
-      if (Input.consume('left')) this.shopConfirm.choice = 0;
-      if (Input.consume('right')) this.shopConfirm.choice = 1;
-      if (Input.consume('menu')) {
-        this.shopConfirm = null;
-        this.setMenuMsg('已取消購買');
-        return;
-      }
-      if (Input.confirm()) {
-        const item = this.shopConfirm.item;
-        const ok = this.shopConfirm.choice === 0;
-        this.shopConfirm = null;
-        if (ok) this.doBuy(item);
+      this.shopConfirm.choice=Core.api.choice(this.shopConfirm.choice,Input.consume('left'),Input.consume('right'));
+      const decision=Core.api.dialog(this.shopConfirm.choice);
+      if(decision) {
+        const item=this.shopConfirm.item;
+        this.shopConfirm=null;
+        if(decision===2) this.doBuy(item);
         else this.setMenuMsg('已取消購買');
       }
       return;
     }
 
-    const move = Number(Input.consume('right')) - Number(Input.consume('left')) +
-      3 * Number(Input.consume('down'));
-    this.shopCursor = (this.shopCursor + items.length + move) % items.length;
-
-    // ESC → 回主選單
+    this.shopCursor=Core.api.cursor(this.shopCursor,items.length,Input.consume('right'),Input.consume('left'),Input.consume('down'));
     if (Input.consume('menu')) {
       this.enterMenu();
       return;
@@ -1174,7 +1090,8 @@ const GAME = {
   },
 
   buyShopItem(item) {
-    if (SAVE.data.owned[item.kind]) {
+    const action=Core.api.shopAction(SAVE.data.owned[item.kind],SAVE.data.equipped!=='small',SAVE.data.coins,item.price);
+    if (action===1) {
       SAVE.toggleEquip(item.kind);
       this.setMenuMsg(SAVE.data.equipped === item.kind ? `已裝備${item.name}！` : `已卸下${item.name}`);
       SOUND.play('powerup');
@@ -1182,8 +1099,7 @@ const GAME = {
     }
     // 防呆：已有裝備時，購買任何新道具都先再次確認
     // （避免按錯把已裝備的技能替換掉；金幣不足則直接提示，不繞路）
-    const eq = SAVE.data.equipped;
-    if (eq !== 'small' && SAVE.data.coins >= item.price) {
+    if (action===2) {
       this.shopConfirm = { item: item, choice: 1 }; // 預設停在「取消」，防誤買
       return;
     }
@@ -1203,25 +1119,22 @@ const GAME = {
   // 套用在商店裝備的能力：長大菇＝大人身；火焰花／冰凍花／企鵝／飛行帽＝變身＋技能；
   // 星星＝獨立計時（進關即啟動 5 秒無敵，不影響形態）
   applyEquipped(p) {
-    const eq = SAVE.data.equipped;
-    if (eq === 'mushroom') {
-      p.grow();
-    } else if (eq === 'fire' || eq === 'ice') {
-      p.getFlower(eq);
-    } else if (eq === 'charm') {
-      p.invincible = 10;
-    } else if (eq === 'penguin' || eq === 'fly' || eq === 'star') {
-      p.getSpecial(eq);
+    const eq=SAVE.data.equipped;
+    switch(Core.api.equipment(Core.item(eq))) {
+      case 1: p.grow(); break;
+      case 2: p.getFlower(eq); break;
+      case 4: p.invincible=10; break;
+      case 6: p.getSpecial(eq); break;
     }
   },
 
   startLevel(index, carry = false) {
-    if (!LEVELS[index] || index >= SAVE.data.unlocked) return;
+    if (!Core.api.unlocked(index,LEVELS.length,SAVE.data.unlocked)) return;
     this.currentLevel = index;
     SOUND.zone(index, false);
     if (!carry) {
       this.score = 0;
-      this.lives = CONFIG.START_LIVES + Number(SAVE.data.equipped === 'life');
+      this.lives = Core.api.startLives(CONFIG.START_LIVES,Core.item(SAVE.data.equipped));
     }
     Input.buffer = {};
     LEVEL.load(index);
@@ -1232,13 +1145,17 @@ const GAME = {
   loseLife() {
     this.lives--;
     this.shake(CONFIG.SHAKE.DEATH_TIME, CONFIG.SHAKE.DEATH_MAG); // 畫面震動：失去生命
-    if (this.lives <= 0) {
-      this.state = 'gameover';
-      SAVE.record(this.score);
-      Input.buffer = {};
-      SOUND.play('gameover');
-      return;
-    }
+    Core.api.death(this.lives);
+  },
+
+  gameOver() {
+    this.state='gameover';
+    SAVE.record(this.score);
+    Input.buffer={};
+    SOUND.play('gameover');
+  },
+
+  respawn() {
     this.time = CONFIG.LEVEL_TIME + this.bonusTime;
     const spawn = LEVEL.spawns.player;
     this.player = new Player(spawn.x, spawn.y);
@@ -1249,11 +1166,9 @@ const GAME = {
   },
 
   updateCamera() {
-    const target = this.player.x + this.player.w / 2 - VIEW_W / 2;
-    this.camX = Math.max(0, Math.min(target, LEVEL.width * CONFIG.TILE - VIEW_W));
+    this.camX=Core.api.camera(this.player.x,this.player.w,LEVEL.width*CONFIG.TILE,VIEW_W);
   },
 
-  // 畫面震動：觸發（幅度越大越明顯；多次觸發取最強者）
   shake(time, mag) {
     if (mag > this.shakeMag) { this.shakeMag = mag; this.shakeTimer = time; this.shakeDur = time; }
   },
@@ -1297,14 +1212,10 @@ const GAME = {
   // 冒出的道具：向上飛再落下，0.5 秒後消失
   updatePopItems(dt) {
     for (const item of this.popItems) {
-      item.timer += dt;
-      item.vy += 800 * dt; // 重力
-      item.y += item.vy * dt;
-      if (item.timer >= 0.5) {
+      if (Core.particle(item,dt,true)) {
         // 消失時給分
         if (item.type === 'coin') {
-          this.score += CONFIG.QUESTION_SCORE;
-          SAVE.addCoins(1); // 問號塊的金幣也存檔
+          Core.api.award(this.score,1);
           this.addFloatText('+' + CONFIG.QUESTION_SCORE, item.x, item.y);
         }
       }

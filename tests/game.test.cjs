@@ -1029,3 +1029,19 @@ test('迴歸：兩條路線各關遠景皆可繪製，高山地面地標正確',
     }
   }
 });
+
+test('飛行帽上升撞敵每次加 200 分，提示正確且不重複計分', () => {
+  const {g, Goomba} = setup();
+  g.startLevel(0);
+  g.score = 350;
+  g.player.getSpecial('fly');
+  g.player.vy = -300;
+  for (const expected of [550,750]) {
+    g.enemies = [new Goomba(g.player.x,g.player.y)];
+    g.playerEnemyCollision();
+    assert.equal(g.score,expected);
+    assert.equal(g.floatTexts.at(-1).text,'飛行撞飛!+200');
+    g.playerEnemyCollision();
+    assert.equal(g.score,expected);
+  }
+});
