@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>五境大冒險｜角色動作預覽</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b1327; color: #eff6ff; font: 16px system-ui, sans-serif; }
+    main { width: min(1300px,94vw); margin: 4vh auto; }
+    header, nav { display:flex; gap: 12px; flex-wrap:wrap; align-items:center; }
+    header { justify-content:space-between; }
+    h1 { margin: 0; font-size: clamp(22px,3.2vw,34px); }
+    header a { color:#ffda74; font-weight:bold; }
+    nav { margin:20px 0; }
+    button, select { color:inherit; background:#203457; font:inherit; font-weight:600; border:1px solid #45638b; padding:8px 16px; border-radius:8px; cursor:pointer; }
+    button[aria-pressed=true] { color:#14213b; background:#ffd267; border-color:transparent; }
+    button:hover, select:hover { border-color:#ffd267; }
+    section { display:grid; grid-template-columns: repeat(4, 1fr); gap:14px; }
+    figure { margin:0; border-radius:14px; overflow:hidden; border:1px solid #2d4161; background:#172645; }
+    figcaption { padding:12px 16px; font-weight:700; }
+    canvas { display:block; width:100%; }
+    p { color:#b7cce3; font-size:14px; line-height:1.7; }
+    @media(max-width:900px) {section {grid-template-columns: repeat(2,1fr);gap:8px} nav {gap:6px} button,select { padding:7px 10px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>五境大冒險　角色動作預覽</h1><a href="index.html">進入遊戲 →</a></header>
+  <nav aria-label="動作控制">
+    <button data-mode="auto" aria-pressed="true">連續跑跳</button>
+    <button data-mode="run" aria-pressed="false">側身跑步</button>
+    <button data-mode="jump" aria-pressed="false">跳躍</button>
+    <button id="flip">切換方向 ⇄</button>
+    <select id="speed" aria-label="播放速度"><option value=".25">0.25 倍速</option><option value=".5" selected>0.5 倍速</option><option value="1">正常速度</option></select>
+    <button id="pause">暫停</button>
+    <button id="step">逐格 ＋</button>
+  </nav>
+  <section aria-label="六種主角造型與兩種敵人"></section>
+  <p>預覽會自動左右折返，轉身前先收步，落地後屈膝再起跑。按「逐格」可前進 1/60 秒。這裡縮短了跳躍高度，方便比較姿勢。關卡內的敵人巡邏時只會小幅跳動。</p>
+</main>
+<script src="js/config.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/pixel-art.js"></script>
+<script src="js/binary.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/player.js"></script>
+<script src="js/enemies.js"></script>
+<script>
+  const entries = [
+    ['小型','small','#194c67'],['大型','big','#164c49'],['火焰花','fire','#75324b'],['冰凍花','ice','#29417e'],
+    ['企鵝','penguin','#245574'],['飛行帽','fly','#504480'],['蘑菇怪','goomba','#635039'],['烏龜','koopa','#275645']
+  ];
+  const cast = entries.map(([label,kind,color]) => {
+    const card = document.createElement('figure');
+    const text = document.createElement('figcaption');
+    text.textContent = label;
+    const c = document.createElement('canvas');
+    c.width=600; c.height=414;
+    card.append(text,c);
+    document.querySelector('section').append(card);
+    const ctx = c.getContext('2d');
+    ctx.scale(2,2);
+    const sky = ctx.createLinearGradient(0,0,0,192);
+    sky.addColorStop(0,color);
+    sky.addColorStop(1,'#567c99');
+    const actor = kind==='goomba' ? new Goomba(0,0) : kind==='koopa' ? new Koopa(0,0) : new Player(0,0);
+    if (actor instanceof Player && kind!=='small') {
+      actor.grow();
+      if (kind!=='big') actor.power=kind;
+    }
+    return {ctx,actor,sky};
+  });
+  let time=0, travelOffset=0, last=0, mode='auto', direction=1, paused=false;
+  let lastFlip = -1, stepOffset = 0;
+  function stepDistance(t,span) {
+    const cycle = Math.floor(t/span);
+    const elapsed = t%span;
+    const edge = Math.min(elapsed,span-elapsed);
+    const ramp = Motion.turning;
+    const d = edge<ramp ? edge*edge/(2*ramp) : edge-ramp/2;
+    return cycle*(span-ramp)+(elapsed<span/2 ? d : span-ramp-d);
+  }
+  const pause = document.getElementById('pause');
+  const speed = document.getElementById('speed');
+  function setPaused(value) {
+    paused=value;
+    pause.textContent = paused ? '繼續' : '暫停';
+  }
+  document.querySelectorAll('[data-mode]').forEach(button => button.onclick=()=>{
+    mode=button.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b===button));
+    time=0;
+    lastFlip=-1;
+    travelOffset=0;
+    stepOffset=0;
+    setPaused(false);
+  });
+  document.getElementById('flip').onclick=()=>{
+    // 保留目前位置與跳躍高度，只反轉行進方向。
+    const span = mode==='jump' ? 1.4 : 2.4;
+    const phase = (time+travelOffset)%(2*span);
+    stepOffset += stepDistance(time+travelOffset,span);
+    travelOffset += span-2*phase;
+    travelOffset = (travelOffset+4*span)%(2*span);
+    stepOffset -= stepDistance(time+travelOffset,span);
+    direction*=-1;
+    lastFlip = time;
+    draw();
+  };
+  pause.onclick=()=>setPaused(!paused);
+  document.getElementById('step').onclick=()=>{ setPaused(true); time+=1/60; draw(); };
+  function draw() {
+    const span = mode==='jump' ? 1.4 : 2.4;
+    const t = time%span;
+    const sign = direction * (Math.floor((time+travelOffset)/span)%2 ? -1 : 1);
+    const elapsed = t - (mode==='jump' ? 0.18 : 0.78);
+    const air = mode!=='run' && elapsed>=0 && elapsed<0.88;
+    const lift = air ? (660*elapsed-750*elapsed*elapsed)*0.53 : 0;
+    const travel = (time+travelOffset)%span;
+    const edge = Math.min(travel,span-travel);
+    const turn = Math.max(0,1-Math.min(edge,time-lastFlip)/Motion.turning);
+    // 自動折返時在端點平順減速，位置與步伐共用同一段加減速曲線。
+    const rounded = edge < Motion.turning ? edge*edge/(2*Motion.turning) + Motion.turning/2 : edge;
+    const distance = (travel<span/2 ? rounded-span/2 : span/2-rounded)*sign;
+    const center = mode==='jump' ? 150 : 150 + distance*166/span;
+    for (const {ctx,actor:a,sky} of cast) {
+      const hero=a instanceof Player;
+      a.onGround=!air;
+      a.facing=sign;
+      const pace=hero ? CONFIG.PLAYER.SPEED : CONFIG.ENEMY.WALK_SPEED;
+      a.vx=sign*(mode==='jump' && hero ? 0 : pace*Math.max(0.01,1-turn));
+      a.turnTime=mode==='jump' ? 0 : Motion.turning*turn;
+      a.vy=air ? -660+1500*elapsed : 0;
+      const path = stepOffset+stepDistance(time+travelOffset,span);
+      a.walkPhase=((path*pace/(hero ? 48 : 36))%1+1)%1;
+      a.takeoff=air ? Math.max(0,Motion.launch-elapsed) : 0;
+      a.landTime=mode!=='run' && elapsed>=0.88 ? Math.max(0,Motion.landing+0.88-elapsed) : 0;
+      a.approach=air ? Math.max(0,1-(0.88-elapsed)*10) : 0;
+      a.impact=1;
+      a.x=-a.w/2; a.y=-a.h;
+      ctx.fillStyle=sky;
+      ctx.fillRect(0,0,300,207);
+      ctx.fillStyle='#142840';
+      ctx.fillRect(0,186,300,21);
+      ctx.fillStyle='#96d9c6';
+      ctx.fillRect(0,186,300,3);
+      ctx.fillStyle='#345374';
+      // 預覽卡片的鏡頭跟隨角色，地面刻度補足縮短的移動距離。
+      const shift=mode==='jump' ? 0 : (center-150-2*pace*distance)%25;
+      for (let x=shift-25;x<300;x+=25) ctx.fillRect(x,192,15,3);
+      if (air) PixelArt.shadow(ctx,center-20,186,40);
+      ctx.save();
+      ctx.translate(center,186-lift);
+      ctx.scale(2,2);
+      a.draw(ctx,0);
+      ctx.restore();
+    }
+  }
+  function frame(now) {
+    if (!paused) {
+      if (last) time+=Math.min((now-last)/1000,0.05)*Number(speed.value);
+      draw();
+    }
+    last=now;
+    requestAnimationFrame(frame);
+  }
+  if (location.hash === '#run') document.querySelector('[data-mode=run]').click();
+  ASSETS.load(()=>requestAnimationFrame(frame));
+</script>
+</body>
+</html>

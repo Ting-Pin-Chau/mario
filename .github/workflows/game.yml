@@ -1,0 +1,39 @@
+name: Game checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/game.test.cjs tests/core.test.cjs
+      - run: node tests/wasm-check.cjs
+      - run: node "05_測試與文件/smoke_test.js"
+
+  rebuild:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ziglang==0.13.0
+      - name: Rebuild C and compare with submitted WebAssembly
+        shell: pwsh
+        run: |
+          $zig = python -c "import pathlib,ziglang; print(pathlib.Path(ziglang.__file__).parent / 'zig.exe')"
+          & ./01_程式開發/build.ps1 -Zig $zig
+          git diff --exit-code -- 01_程式開發/game.wasm
+      - run: node tests/wasm-check.cjs
+      - run: node --test tests/game.test.cjs tests/core.test.cjs

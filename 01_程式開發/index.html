@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>五境大冒險</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="game-container">
+    <canvas id="game" width="960" height="512" aria-label="五境大冒險遊戲畫面"></canvas>
+    <nav aria-label="觸控操作">
+      <button data-action="left">◀</button><button data-action="right">▶</button>
+      <button data-action="down">↓</button><button data-action="menu">返回</button>
+      <button data-action="pause">暫停</button><button data-action="fire">技能</button>
+      <button data-action="jump">跳／確認</button>
+    </nav>
+    <div id="help">
+      <div id="help-head">
+        <span class="help-title">操作說明</span>
+        <button id="binding" type="button">空白鍵跳躍</button>
+        <div class="audio-controls">
+          <button id="mute" type="button">靜音 M</button>
+          <input aria-label="音量" type="range" id="volume" min="0" max="1" step="0.05">
+        </div>
+        <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help-body">收合 ▴</button>
+      </div>
+      <div id="help-body">
+        <div class="help-grid">
+          <div class="help-card">
+            <h4>基本操作</h4>
+            <ul>
+              <li><b>A／D 或 ←／→</b> 移動，<b>W／↑</b> 跳躍，按住可連跳</li>
+              <li><b>S／↓</b> 快降、雪地滑行，站上水管按木牌箭頭進入</li>
+              <li><b>J</b> 使用技能。點上方按鈕可切換空白鍵功能</li>
+              <li><b>P</b> 暫停或繼續，<b>M</b> 靜音</li>
+              <li><b>［ ］</b> 調整音效音量</li>
+              <li><b>－ ＝</b> 調整音樂音量</li>
+            </ul>
+          </div>
+          <div class="help-card">
+            <h4>選單與商店操作</h4>
+            <ul>
+              <li>選關時按 <b>S／↓</b> 切換冒險和挑戰，各自保存進度</li>
+              <li><b>←／→</b> 選關或選道具。商店內按 <b>↓</b> 換列</li>
+              <li><b>W／空白鍵／Enter</b> 確認、購買或切換裝備</li>
+              <li><b>Esc</b> 取消購買或回到選單，金幣與裝備共用</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script src="js/config.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/binary.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/level.js"></script>
+  <script src="js/projectile.js"></script>
+  <script src="js/scenery.js"></script>
+  <script src="js/pixel-art.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/enemies.js"></script>
+  <script src="js/game.js"></script>
+  <script>
+    const help = document.getElementById('help');
+    const toggle = document.getElementById('help-toggle');
+    function setHelpCollapsed(collapsed) {
+      help.classList.toggle('collapsed', collapsed);
+      toggle.textContent = collapsed ? '展開 ▾' : '收合 ▴';
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+    }
+    setHelpCollapsed(matchMedia('(max-height: 1020px), (max-width: 740px), (any-pointer: coarse)').matches);
+    toggle.addEventListener('click', () => {
+      setHelpCollapsed(!help.classList.contains('collapsed'));
+      toggle.blur();
+    });
+  </script>
+</body>
+</html>
