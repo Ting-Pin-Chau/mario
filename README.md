@@ -39,11 +39,19 @@
 
 ~~~sh
 node tests/wasm-check.cjs
-node --test tests/game.test.cjs
+node --test tests/game.test.cjs tests/core.test.cjs
 node "05_測試與文件/smoke_test.js"
 ~~~
 
-第一項比對內嵌程式、記憶體與十關地圖。第二項重播兩條路線，並檢查操作、計分、商店及場景。第三項檢查語法和素材引用。GitHub Actions 另在 Windows 重建 C，確認產物與提交的檔案一致。瀏覽器畫面與音效的比對方法見 [C 版說明](C版說明.md)。
+| 檢查 | 如何判讀 |
+|---|---|
+| 成品一致性 | 確認內嵌程式與 game.wasm 相同，檢查十關地圖、記憶體邊界與固定時間步進。 |
+| 52 項測試 | [44 項遊戲測試](tests/game.test.cjs) 涵蓋操作、通關與場景。[8 項核心測試](tests/core.test.cjs) 直接呼叫編譯後的 C 函式。預期 pass 52、fail 0。 |
+| 煙霧測試 | 檢查語法、素材路徑、音效和商品價格。 |
+
+只想驗證 C 規則時，可執行 `node --test tests/core.test.cjs`。例如旗桿測試會把角色往右移一個像素，確認剛好貼邊時不會提前過關。詳見[架構導讀](01_程式開發/架構.md#從旗桿碰撞追到過關計分)。
+
+GitHub Actions 另在 Windows 重建 C，確認產物與提交的檔案一致。瀏覽器畫面與音效的比對方法見 [C 版說明](C版說明.md)。
 
 ## 協作
 
