@@ -1,0 +1,6 @@
+# Match both name and address so unrelated users of placeholder addresses are unaffected.
+# Private addresses belong in the local mailmap.file only. See CONTRIBUTORS.md.
+woodywu9872 <354780870+woodywu9872@users.noreply.github.com> woodywu <you@example.com>
+woodywu9872 <354780870+woodywu9872@users.noreply.github.com> woodywu <woodywu@example.com>
+woodywu9872 <354780870+woodywu9872@users.noreply.github.com> woodywu <woodywu@local>
+woodywu9872 <354780870+woodywu9872@users.noreply.github.com> woodywu <woodywu@users.noreply.github.com>
